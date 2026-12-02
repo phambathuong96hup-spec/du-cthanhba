@@ -276,6 +276,7 @@ async function submitReport() {
         console.error(e);
         errDiv.innerText = "Lỗi đọc file."; errDiv.style.display = 'block';
         btn.disabled = false; btn.innerText = "Gửi báo cáo";
+        progressDiv.style.display = 'none'; statusDiv.innerText = "";
         return;
     }
 
@@ -287,32 +288,23 @@ async function submitReport() {
         files: filePayloads
     };
 
-    fetch(SCRIPT_URL + "?action=report_done", {
-        method: 'POST',
-        body: JSON.stringify(payload)
-    })
-    .then(async r => {
-        const text = await r.text();
-        try {
-            const res = JSON.parse(text);
-            if(res.status === 'success') {
-                showToast("✅ " + res.message, 'success');
-                const modal = bootstrap.Modal.getInstance(document.getElementById('reportModal'));
-                if (modal) modal.hide();
-                loadTaskList();
-            } else {
-                showToast("⚠️ Lỗi từ Server: " + res.message, 'danger');
-            }
-        } catch(e) {
-            showToast("Lỗi phản hồi Server.", 'danger');
+    try {
+        const res = await apiFetch('report_done', payload);
+        if (res.status === 'success') {
+            showToast("✅ " + res.message, 'success');
+            const modal = bootstrap.Modal.getInstance(document.getElementById('reportModal'));
+            if (modal) modal.hide();
+            loadTaskList();
+        } else {
+            showToast("⚠️ Lỗi từ Server: " + (res.message || 'Không rõ'), 'danger');
         }
-    })
-    .catch(err => { showToast("Lỗi kết nối mạng: " + err, 'danger'); })
-    .finally(() => {
+    } catch (err) {
+        showToast("Lỗi kết nối mạng: " + err.message, 'danger');
+    } finally {
         btn.disabled = false; btn.innerText = "Gửi báo cáo";
         progressDiv.style.display = 'none'; statusDiv.innerText = "";
         document.getElementById('fileListDisplay').innerHTML = "";
-    });
+    }
 }
 
 function approveTask(id) {

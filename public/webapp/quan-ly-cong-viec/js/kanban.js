@@ -136,7 +136,8 @@ async function updateTaskStatusFromKanban(id, newStatus) {
     const task = globalData.find(r => r[0] == id);
     if (task) {
         const assignees = getTaskAssignees(task);
-        if (!isAdminUser(currentUser) && !assignees.includes(currentUser.name)) {
+        const currentNormName = typeof normalizeStaffName === 'function' ? normalizeStaffName(currentUser.name) : currentUser.name;
+        if (!isAdminUser(currentUser) && !assignees.includes(currentNormName)) {
             return showToast('⛔ Không phải việc của bạn!', 'warning');
         }
     }
@@ -214,10 +215,13 @@ function openTaskDetail(id) {
         document.getElementById('detailDeadline').innerHTML = '<span class="text-muted"><i class="bi bi-infinity"></i> Thường quy</span>';
     }
 
-    const assignees = String(task[7]).split(',').map(s => s.trim()).filter(Boolean);
+    const assignees = typeof getTaskAssignees === 'function'
+        ? getTaskAssignees(task)
+        : String(task[7]).split(',').map(s => s.trim()).filter(Boolean);
 
     const progColor = prog >= 100 ? '#10b981' : prog >= 50 ? '#f59e0b' : '#ef4444';
-    const canEdit = currentUser && (isAdminUser(currentUser) || assignees.includes(currentUser.name));
+    const currentNormName = typeof normalizeStaffName === 'function' ? normalizeStaffName(currentUser?.name) : currentUser?.name;
+    const canEdit = currentUser && (isAdminUser(currentUser) || assignees.includes(currentNormName));
     document.getElementById('detailProgress').innerHTML = `
         <div class="d-flex align-items-center gap-2">
             <input type="range" min="0" max="100" value="${prog}" step="5"

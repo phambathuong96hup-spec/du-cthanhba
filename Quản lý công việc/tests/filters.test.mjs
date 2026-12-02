@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+
+const moduleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const tasksJsPath = path.join(moduleRoot, 'src', 'js', 'tasks.js');
 
 function createElement(value = '') {
   return {
@@ -43,10 +48,7 @@ const sandbox = {
 };
 
 vm.createContext(sandbox);
-vm.runInContext(
-  fs.readFileSync('public/webapp/quan-ly-cong-viec/js/tasks.js', 'utf8'),
-  sandbox,
-);
+vm.runInContext(fs.readFileSync(tasksJsPath, 'utf8'), sandbox);
 
 const rows = [
   ['1', 'Trong 7 ngay', 'Doing', '', '', '', '2026-05-18', 'A', '10', '2026-05-24', '', 'To A', '2'],

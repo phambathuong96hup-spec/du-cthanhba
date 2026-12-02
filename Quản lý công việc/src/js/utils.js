@@ -261,6 +261,49 @@ function toggleSidebarDesktop() {
 }
 
 /**
+ * Parse date string/value to local midnight Date safely.
+ */
+function parseLocalDate(value) {
+    if (!value) return null;
+    if (value instanceof Date) {
+        if (Number.isNaN(value.getTime())) return null;
+        return new Date(value.getFullYear(), value.getMonth(), value.getDate());
+    }
+    const raw = String(value).trim();
+    if (!raw) return null;
+
+    // YYYY-MM-DD (avoid UTC midnight day-shift)
+    const isoMatch = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|T)/);
+    if (isoMatch) {
+        const y = Number(isoMatch[1]);
+        const m = Number(isoMatch[2]) - 1;
+        const d = Number(isoMatch[3]);
+        const parsed = new Date(y, m, d);
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+    }
+
+    // DD/MM/YYYY
+    const vnMatch = raw.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    if (vnMatch) {
+        const parsed = new Date(Number(vnMatch[3]), Number(vnMatch[2]) - 1, Number(vnMatch[1]));
+        return Number.isNaN(parsed.getTime()) ? null : parsed;
+    }
+
+    const fallback = new Date(raw);
+    if (Number.isNaN(fallback.getTime())) return null;
+    return new Date(fallback.getFullYear(), fallback.getMonth(), fallback.getDate());
+}
+
+/**
+ * Format date to dd/mm/yyyy
+ */
+function formatDateVN(value) {
+    const d = parseLocalDate(value);
+    if (!d) return '';
+    return d.toLocaleDateString('vi-VN');
+}
+
+/**
  * Convert date value to YYYY-MM-DD for date inputs
  */
 function toDateInputValue(value) {

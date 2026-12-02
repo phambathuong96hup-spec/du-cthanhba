@@ -2,7 +2,32 @@
    Dashboard — Charts, Calendar, Export
    ═══════════════════════════════════════════ */
 
-google.charts.load('current', { 'packages': ['corechart', 'bar'] });
+let chartsLoadPromise = null;
+
+function ensureGoogleChartsReady() {
+    if (typeof google === 'undefined' || !google.charts) {
+        return Promise.resolve(false);
+    }
+    if (google.visualization && google.visualization.PieChart && google.visualization.ColumnChart) {
+        return Promise.resolve(true);
+    }
+    if (!chartsLoadPromise) {
+        chartsLoadPromise = new Promise((resolve) => {
+            try {
+                google.charts.load('current', { packages: ['corechart'] });
+                google.charts.setOnLoadCallback(() => resolve(true));
+            } catch (err) {
+                console.warn('Google Charts load error:', err);
+                resolve(false);
+            }
+        });
+    }
+    return chartsLoadPromise;
+}
+
+if (typeof google !== 'undefined' && google.charts) {
+    ensureGoogleChartsReady();
+}
 
 async function loadDashboard() {
     document.getElementById('calendar').innerHTML =
@@ -22,25 +47,32 @@ async function loadDashboard() {
     }
 }
 
+function getReportFilteredData(monthStr) {
+    if (!monthStr) return { startOfMonth: null, endOfMonth: null, tasks: [], compliance: [] };
+    const [year, month] = monthStr.split('-').map(Number);
+    const startOfMonth = new Date(year, month - 1, 1);
+    const endOfMonth = new Date(year, month, 0, 23, 59, 59);
+
+    const tasks = globalData.filter(r => {
+        const created = parseLocalDate(r[6]) || new Date(0);
+        const deadline = parseLocalDate(r[9] || r[4]) || new Date();
+        return created <= endOfMonth && deadline >= startOfMonth;
+    });
+
+    const compliance = globalCompliance.filter(r => {
+        const date = parseLocalDate(r[1]);
+        return date && date >= startOfMonth && date <= endOfMonth;
+    });
+
+    return { startOfMonth, endOfMonth, tasks, compliance };
+}
+
 function updateReport() {
     const monthStr = document.getElementById('reportMonthSelect').value;
     if (!monthStr) return;
 
-    const [year, month] = monthStr.split('-').map(Number);
-    const startOfMonth = new Date(year, month - 1, 1);
-    const endOfMonth = new Date(year, month, 0, 23, 59, 59);
     const today = getToday();
-
-    const filteredTasks = globalData.filter(r => {
-        const created = new Date(r[6]);
-        const deadline = r[9] ? new Date(r[9]) : (r[4] ? new Date(r[4]) : new Date());
-        return created <= endOfMonth && deadline >= startOfMonth;
-    });
-
-    const filteredCompliance = globalCompliance.filter(r => {
-        const date = new Date(r[1]);
-        return date >= startOfMonth && date <= endOfMonth;
-    });
+    const { tasks: filteredTasks, compliance: filteredCompliance } = getReportFilteredData(monthStr);
 
     const sTotal = filteredTasks.length;
     const sDone = filteredTasks.filter(r => String(r[2]).trim() === 'Done').length;
@@ -48,7 +80,7 @@ function updateReport() {
     const sDoingDeadline = filteredTasks.filter(r => {
         const st = String(r[2]).trim();
         const type = String(r[10] || "Thường quy");
-        const dl = r[9] ? new Date(r[9]) : (r[4] ? new Date(r[4]) : null);
+        const dl = parseLocalDate(r[9] || r[4]);
         const isOverdue = st !== 'Done' && dl && dl < today;
         return st !== 'Done' && !isOverdue && type !== 'Thường quy';
     }).length;
@@ -61,7 +93,7 @@ function updateReport() {
 
     const sOverdue = filteredTasks.filter(r => {
         const st = String(r[2]).trim();
-        const dl = r[9] ? new Date(r[9]) : (r[4] ? new Date(r[4]) : null);
+        const dl = parseLocalDate(r[9] || r[4]);
         return st !== 'Done' && dl && dl < today;
     }).length;
 
@@ -80,7 +112,11 @@ function getChartColors() {
     return { textColor: isDark ? '#e2e8f0' : '#334155', bg: 'transparent' };
 }
 
-function drawCharts(tasks, compliance) {
+async function drawCharts(tasks, compliance) {
+    const ready = await ensureGoogleChartsReady();
+    if (!ready || typeof google === 'undefined' || !google.visualization) {
+        return;
+    }
     const { textColor, bg } = getChartColors();
     const chartFont = 'Manrope';
     const today = getToday();
@@ -92,7 +128,7 @@ function drawCharts(tasks, compliance) {
     tasks.forEach(r => {
         const status = String(r[2]).trim();
         const dlRaw = r[9] || r[4];
-        const dl = dlRaw ? new Date(dlRaw) : null;
+        const dl = typeof parseLocalDate === 'function' ? parseLocalDate(dlRaw) : (dlRaw ? new Date(dlRaw) : null);
         const isOverdue = status !== 'Done' && dl && dl < today;
         const diff = r[12] || '1';
 
@@ -102,14 +138,14 @@ function drawCharts(tasks, compliance) {
 
         if (diffStats[diff] !== undefined) diffStats[diff]++;
 
-        String(r[7]).split(',').forEach(n => {
-            n = n.trim();
-            if (n) {
-                if (!personnel[n]) personnel[n] = { done: 0, overdue: 0, normal: 0 };
-                if (status === 'Done') personnel[n].done++;
-                else if (isOverdue) personnel[n].overdue++;
-                else personnel[n].normal++;
-            }
+        const assignees = typeof getTaskAssignees === 'function'
+            ? getTaskAssignees(r)
+            : String(r[7]).split(',').map(n => n.trim()).filter(Boolean);
+        assignees.forEach(n => {
+            if (!personnel[n]) personnel[n] = { done: 0, overdue: 0, normal: 0 };
+            if (status === 'Done') personnel[n].done++;
+            else if (isOverdue) personnel[n].overdue++;
+            else personnel[n].normal++;
         });
     });
 
@@ -236,37 +272,31 @@ function renderCal(tasks, compliances, today) {
         events, height: 600,
         eventClick: function (info) {
             const props = info.event.extendedProps;
-            alert(info.event.title + '\n' + (props.type === 'compliance' ? 'Nội dung: ' : 'Người làm: ') + props.description);
+            showToast(`${info.event.title} — ${(props.type === 'compliance' ? 'Nội dung: ' : 'Phụ trách: ') + (props.description || '')}`, 'primary');
         }
     });
     calendar.render();
 }
 
 function exportExcelReport() {
+    if (typeof exportReportSection === 'function') {
+        return exportReportSection('xlsx');
+    }
     const monthStr = document.getElementById('reportMonthSelect').value;
-    const [year, month] = monthStr.split('-').map(Number);
-    const startOfMonth = new Date(year, month - 1, 1);
-    const endOfMonth = new Date(year, month, 0, 23, 59, 59);
+    const { tasks, compliance } = getReportFilteredData(monthStr);
 
-    const taskData = globalData.filter(r => {
-        const created = new Date(r[6]);
-        const deadline = r[9] ? new Date(r[9]) : (r[4] ? new Date(r[4]) : new Date());
-        return created <= endOfMonth && deadline >= startOfMonth;
-    }).map(r => ({
+    const taskData = tasks.map(r => ({
         "Tên công việc": r[1], "Tổ": r[11] || "",
         "Người thực hiện": r[7], "Trạng thái": r[2],
-        "Ngày tạo": new Date(r[6]).toLocaleDateString('vi-VN'),
-        "Deadline": r[9] ? new Date(r[9]).toLocaleDateString('vi-VN') : (r[4] ? new Date(r[4]).toLocaleDateString('vi-VN') : ""),
-        "Tiến độ": r[8] + "%", "Ghi chú": r[5]
+        "Ngày tạo": formatDateVN(r[6]),
+        "Deadline": formatDateVN(r[9] || r[4]),
+        "Tiến độ": parseProgress(r[8]) + "%", "Ghi chú": r[5]
     }));
 
-    const compData = globalCompliance.filter(r => {
-        const d = new Date(r[1]);
-        return d >= startOfMonth && d <= endOfMonth;
-    }).map(r => {
+    const compData = compliance.map(r => {
         const h = r.length >= 6;
         return {
-            "Ngày": new Date(r[1]).toLocaleDateString('vi-VN'),
+            "Ngày": formatDateVN(r[1]),
             "Nhân viên": r[2],
             "Loại": h ? r[3] : (String(r[3]).includes("Khen") ? "Khen thưởng" : "Vi phạm"),
             "Nội dung": h ? r[4] : r[3],

@@ -11,6 +11,19 @@ function getTaskAssignees(row) {
     return String(row?.[7] || '').split(',').map(s => normalizeStaffName(s)).filter(Boolean);
 }
 
+function parseTaskDate(value) {
+    if (typeof parseLocalDate === 'function') return parseLocalDate(value);
+    if (!value) return null;
+    if (value instanceof Date) {
+        return Number.isNaN(value.getTime()) ? null : new Date(value.getFullYear(), value.getMonth(), value.getDate());
+    }
+    const raw = String(value).trim();
+    const iso = raw.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:$|T)/);
+    if (iso) return new Date(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+    const d = new Date(raw);
+    return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
 async function loadTaskList(silent = false) {
     try {
         const res = await apiFetch(null);
@@ -40,22 +53,20 @@ function getFilteredData() {
         const rawSt = String(r[2]).trim();
         const status = getEffectiveStatus(rawSt, r[6]);
         const dlRaw = r[9] || r[4];
-        const isOverdue = dlRaw && new Date(dlRaw) < today && status !== 'Done' && status !== 'Waiting';
+        const dlDate = parseTaskDate(dlRaw);
+        const isOverdue = dlDate && dlDate < today && status !== 'Done' && status !== 'Waiting';
 
         if (quickFilterMode === '7days' || quickFilterMode === '30days') {
-            if (!dlRaw) return false;
-            const dl = new Date(dlRaw);
-            dl.setHours(0, 0, 0, 0);
+            if (!dlDate) return false;
             const rangeEnd = new Date(today);
             rangeEnd.setDate(rangeEnd.getDate() + (quickFilterMode === '7days' ? 7 : 30));
-            if (dl < today || dl > rangeEnd) return false;
+            if (dlDate < today || dlDate > rangeEnd) return false;
         }
 
         // Month filter
-        if (monthVal && !dlRaw) return false;
-        if (monthVal && dlRaw) {
-            const dl = new Date(dlRaw);
-            const dlMonth = `${dl.getFullYear()}-${String(dl.getMonth() + 1).padStart(2, '0')}`;
+        if (monthVal && !dlDate) return false;
+        if (monthVal && dlDate) {
+            const dlMonth = `${dlDate.getFullYear()}-${String(dlDate.getMonth() + 1).padStart(2, '0')}`;
             if (dlMonth !== monthVal) return false;
         }
 
@@ -88,42 +99,61 @@ function getFilteredData() {
     });
 }
 
+function stripStaffNameOnly(rawName) {
+    if (typeof splitStaffNameAndPosition === 'function') {
+        return splitStaffNameAndPosition(rawName).name;
+    }
+    const raw = String(rawName || '').normalize('NFKC').trim();
+    if (!raw) return '';
+    const match = raw.match(/^(.*?)\s+[-–]\s+(.+)$/);
+    return (match ? match[1] : raw).replace(/\s+/g, ' ').trim();
+}
+
 /**
- * Chuẩn hóa tên đọc từ sheet về tên chuẩn trong ALL_STAFF.
- * Giải quyết trường hợp sheet ghi "Mạnh Toàn" nhưng config là "Kiều Mạnh Toàn".
+ * Chuẩn hóa tên đọc từ sheet về họ tên chuẩn trong ALL_STAFF (tách riêng chức vụ).
+ * Giải quyết trường hợp sheet ghi "Mạnh Toàn" hoặc "Kiều Mạnh Toàn - Tổ trưởng TTB".
  */
 function normalizeStaffName(rawName) {
-    if (!rawName) return rawName;
-    const needle = rawName.trim().toLowerCase();
+    const baseName = stripStaffNameOnly(rawName);
+    if (!baseName) return '';
+    const needle = baseName.toLowerCase();
     const staff = typeof ALL_STAFF !== 'undefined' ? ALL_STAFF : [];
     const matched = staff.find(canonical => {
-        const c = canonical.trim().toLowerCase();
+        const c = stripStaffNameOnly(canonical).toLowerCase();
         return c === needle || c.endsWith(' ' + needle);
     });
-    return matched || rawName.trim();
+    return matched ? stripStaffNameOnly(matched) : baseName;
 }
 
 function populateFilter() {
     const sGrp = document.getElementById('filterGroup');
     const sAsgn = document.getElementById('filterAssignee');
-    
+    const prevGrp = sGrp ? sGrp.value : '';
+    const prevAsgn = sAsgn ? sAsgn.value : '';
+
     if (sGrp) sGrp.innerHTML = '<option value="">Tất cả</option>';
     if (sAsgn) sAsgn.innerHTML = '<option value="">Tất cả</option>';
-    
+
     let g = [], a = [];
+    if (typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF)) {
+        a.push(...ALL_STAFF.map(n => normalizeStaffName(n)).filter(Boolean));
+    }
     globalData.forEach(r => {
         if (r[11]) g.push(String(r[11]).trim());
-        if (r[7]) a.push(...String(r[7]).split(',').map(v => normalizeStaffName(v)).filter(v => v));
+        if (r[7]) a.push(...String(r[7]).split(',').map(v => normalizeStaffName(v)).filter(Boolean));
     });
-    
-    if (sGrp) [...new Set(g)].sort().forEach(n => {
+
+    if (sGrp) [...new Set(g)].sort((x, y) => x.localeCompare(y, 'vi')).forEach(n => {
         if (!n) return;
         sGrp.appendChild(new Option(n, n));
     });
-    if (sAsgn) [...new Set(a)].sort().forEach(n => {
+    if (sAsgn) [...new Set(a)].sort((x, y) => x.localeCompare(y, 'vi')).forEach(n => {
         if (!n) return;
         sAsgn.appendChild(new Option(n, n));
     });
+
+    if (sGrp && prevGrp) sGrp.value = prevGrp;
+    if (sAsgn && prevAsgn) sAsgn.value = prevAsgn;
 }
 
 function applyFilters() {
@@ -146,6 +176,9 @@ function filterByStatus(status, btn) {
     document.querySelectorAll('.status-tab').forEach(t => t.classList.remove('active'));
     if (btn) btn.classList.add('active');
     renderTasks();
+    if (typeof currentView !== 'undefined' && currentView === 'kanban' && typeof renderKanban === 'function') {
+        renderKanban();
+    }
 }
 
 function renderTasks() {
@@ -168,7 +201,7 @@ function renderTasks() {
     if (!tbody) return;
 
     if (pageData.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-5">
+        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-5">
             <i class="bi bi-inbox fs-1 d-block mb-2 opacity-25"></i>Không có công việc nào</td></tr>`;
         updatePagination(0, 0);
         return;
@@ -178,11 +211,12 @@ function renderTasks() {
         const id = r[0], name = r[1], rawSt = String(r[2]).trim();
         const note = r[5], assignee = r[7], prog = parseProgress(r[8]);
         const dlRaw = r[9] || r[4];
+        const dlDate = parseTaskDate(dlRaw);
         const group = r[11] || '';
         const difficulty = r[12] || '2';
         const status = getEffectiveStatus(rawSt, r[6]);
 
-        const isOverdue = dlRaw && new Date(dlRaw) < today && status !== 'Done' && status !== 'Waiting';
+        const isOverdue = dlDate && dlDate < today && status !== 'Done' && status !== 'Waiting';
 
         // Status badge
         let statusBadge = '';
@@ -194,14 +228,13 @@ function renderTasks() {
 
         // Deadline display
         let dlDisplay = '<i class="bi bi-infinity text-muted"></i>';
-        if (dlRaw) {
-            const dl = new Date(dlRaw);
-            const dlStr = dl.toLocaleDateString('vi-VN');
+        if (dlDate) {
+            const dlStr = dlDate.toLocaleDateString('vi-VN');
             let dlClass = '';
             if (isOverdue) dlClass = 'date-overdue';
-            else if (dl.toDateString() === today.toDateString()) dlClass = 'date-today';
-            else if (dl <= tomorrow) dlClass = 'date-tomorrow';
-            else if (dl <= nextWeek) dlClass = 'date-week';
+            else if (dlDate.toDateString() === today.toDateString()) dlClass = 'date-today';
+            else if (dlDate <= tomorrow) dlClass = 'date-tomorrow';
+            else if (dlDate <= nextWeek) dlClass = 'date-week';
             dlDisplay = `<span class="date-badge ${dlClass}">${escapeHtml(dlStr)}</span>`;
         }
 
@@ -221,7 +254,8 @@ function renderTasks() {
         const priorityLabel = { '1': 'Thấp', '2': 'TB', '3': 'Cao', '4': 'Khẩn' }[difficulty] || 'TB';
 
         // Action Buttons Logic
-        let isOwner = currentUser && (isAdminUser(currentUser) || assignees.includes(currentUser.name));
+        const currentNormName = currentUser ? normalizeStaffName(currentUser.name) : '';
+        let isOwner = currentUser && (isAdminUser(currentUser) || assignees.includes(currentNormName));
         let disableControl = isOwner ? "" : "pointer-events: none; opacity: 0.6;";
         let fileUrl = r[13] || "";
 
@@ -285,8 +319,8 @@ function updateStatusCounts() {
     globalData.forEach(r => {
         const rawSt = String(r[2]).trim();
         const status = getEffectiveStatus(rawSt, r[6]);
-        const dlRaw = r[9] || r[4];
-        const isOverdue = dlRaw && new Date(dlRaw) < today && status !== 'Done' && status !== 'Waiting';
+        const dlDate = parseTaskDate(r[9] || r[4]);
+        const isOverdue = dlDate && dlDate < today && status !== 'Done' && status !== 'Waiting';
 
         counts.all++;
         if (status === 'Done') counts.done++;
@@ -329,13 +363,17 @@ function showTaskModal() {
     if (!currentUser || !isAdminUser(currentUser)) {
         return showToast('⛔ Chỉ Admin mới có quyền tạo!', 'warning');
     }
-    document.getElementById('taskForm')?.reset();
+    const form = document.getElementById('taskForm');
+    form?.reset();
     document.getElementById('taskModalLabel').innerText = 'Tạo công việc mới';
-    document.getElementById('editTaskId').value = '';
+    if (form?.elements['editTaskId']) form.elements['editTaskId'].value = '';
+    const submitBtn = document.getElementById('submitBtn');
+    if (submitBtn) submitBtn.innerHTML = '<i class="bi bi-send-fill me-2"></i>Lưu công việc';
 
     // Populate group select & assignee checkboxes
     populateGroupSelect();
     populateAssigneeCheckboxes();
+    updateAssigneeDisplay();
 
     // Call toggleDeadline to sync UI state after reset
     if (typeof toggleDeadline === 'function') {
@@ -367,6 +405,7 @@ function populateAssigneeCheckboxes() {
 
     const allStaff = ALL_STAFF || [];
     allStaff.forEach((name, i) => {
+        const position = typeof getStaffPosition === 'function' ? getStaffPosition(name) : '';
         hidden.add(new Option(name, name));
 
         const div = document.createElement('div');
@@ -377,7 +416,10 @@ function populateAssigneeCheckboxes() {
         div.onclick = function (e) { e.stopPropagation(); };
         div.innerHTML = `<div class="form-check">
             <input class="form-check-input" type="checkbox" value="${escapeHtml(name)}" id="chkModal${i}">
-            <label class="form-check-label w-100 fw-medium" style="color:var(--text-main);cursor:pointer;font-size:0.88rem" for="chkModal${i}">${escapeHtml(name)}</label>
+            <label class="form-check-label w-100 fw-medium d-flex justify-content-between align-items-center" style="color:var(--text-main);cursor:pointer;font-size:0.88rem" for="chkModal${i}">
+                <span>${escapeHtml(name)}</span>
+                ${position ? `<span class="badge bg-light text-secondary border ms-2" style="font-size:0.7rem">${escapeHtml(position)}</span>` : ''}
+            </label>
         </div>`;
 
         container.appendChild(div);
@@ -436,7 +478,7 @@ async function submitTask(btn) {
         bootstrap.Modal.getInstance(document.getElementById('taskModal'))?.hide();
         // Reset form và assignee checkboxes
         form.reset();
-        document.getElementById('editTaskId').value = '';
+        if (form.elements['editTaskId']) form.elements['editTaskId'].value = '';
         const container = document.getElementById('checkboxContainer');
         if (container) container.querySelectorAll('input[type="checkbox"]').forEach(c => c.checked = false);
         const hidden = document.getElementById('hiddenAssigneeSelect');
@@ -446,7 +488,7 @@ async function submitTask(btn) {
     } catch (err) {
         showToast("Lỗi: " + err.message, 'danger');
     } finally {
-        setBtnLoading(btn, false, editId ? 'Cập nhật' : '<i class="bi bi-plus-lg me-1"></i>Tạo công việc');
+        setBtnLoading(btn, false, '<i class="bi bi-send-fill me-2"></i>Lưu công việc');
     }
 }
 
@@ -467,7 +509,7 @@ function openEditTask(id) {
     if (form.elements['group']) form.elements['group'].value = task[11] || '';
 
     populateAssigneeCheckboxes();
-    const assigneeNames = String(task[7]).split(',').map(s => s.trim()).filter(Boolean);
+    const assigneeNames = getTaskAssignees(task);
     const hiddenSelect = document.getElementById('hiddenAssigneeSelect');
     if (hiddenSelect) {
         Array.from(hiddenSelect.options).forEach(opt => {
@@ -483,6 +525,9 @@ function openEditTask(id) {
         updateAssigneeDisplay();
     }
 
+    const submitBtn = document.getElementById('submitBtn');
+    if (submitBtn) submitBtn.innerHTML = '<i class="bi bi-check2-circle me-2"></i>Cập nhật công việc';
+
     // Call toggleDeadline to sync UI state for edit mode
     if (typeof toggleDeadline === 'function') {
         toggleDeadline();
@@ -495,7 +540,8 @@ async function startTask(id) {
     const task = globalData.find(r => r[0] == id);
     if (!task) return;
     const assignees = getTaskAssignees(task);
-    if (currentUser && !isAdminUser(currentUser) && !assignees.includes(currentUser.name)) {
+    const currentNormName = currentUser ? normalizeStaffName(currentUser.name) : '';
+    if (currentUser && !isAdminUser(currentUser) && !assignees.includes(currentNormName)) {
         return showToast('⛔ Không phải việc của bạn!', 'warning');
     }
     try {
@@ -549,11 +595,15 @@ function resetFilters() {
     document.getElementById('filterDifficulty').value = '';
     document.getElementById('filterMonth').value = '';
     document.getElementById('quickFilterMode').value = '';
+    document.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
     currentStatusFilter = 'all';
     document.querySelectorAll('.status-tab').forEach(t => t.classList.remove('active'));
     document.querySelector('.status-tab[data-status="all"]')?.classList.add('active');
     currentPage = 1;
     renderTasks();
+    if (typeof currentView !== 'undefined' && currentView === 'kanban' && typeof renderKanban === 'function') {
+        renderKanban();
+    }
 }
 
 /**
@@ -584,4 +634,7 @@ function applyQuickFilter(mode, btn) {
 
     currentPage = 1;
     renderTasks();
+    if (typeof currentView !== 'undefined' && currentView === 'kanban' && typeof renderKanban === 'function') {
+        renderKanban();
+    }
 }

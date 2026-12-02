@@ -20,9 +20,6 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 
-    <!-- FullCalendar -->
-    <link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.9/index.global.min.css" rel="stylesheet">
-
     <!-- App Styles -->
     <link rel="stylesheet" href="css/styles.css">
 </head>
@@ -45,17 +42,27 @@
         <ul class="components mt-2">
             <li>
                 <a href="#" class="nav-link-custom active" onclick="switchTab('pills-list', this)">
-                    <i class="bi bi-list-check"></i> Danh sách công việc
+                    <i class="bi bi-list-check"></i> <span>Danh sách công việc</span>
                 </a>
             </li>
             <li>
                 <a href="#" class="nav-link-custom" onclick="switchTab('pills-report', this); loadDashboard();">
-                    <i class="bi bi-bar-chart-line"></i> Báo cáo & Thống kê
+                    <i class="bi bi-bar-chart-line"></i> <span>Báo cáo &amp; Thống kê</span>
                 </a>
             </li>
             <li>
                 <a href="#" class="nav-link-custom" onclick="switchTab('pills-compliance', this); loadCompliance();">
-                    <i class="bi bi-shield-check"></i> Nội quy
+                    <i class="bi bi-shield-check"></i> <span>Nội quy</span>
+                </a>
+            </li>
+            <li>
+                <a href="#" class="nav-link-custom" onclick="switchTab('pills-briefing', this); loadBriefings();">
+                    <i class="bi bi-journal-text"></i> <span>Biên bản giao ban</span>
+                </a>
+            </li>
+            <li>
+                <a href="#" class="nav-link-custom admin-only" onclick="switchTab('pills-staff', this); loadStaffManagement();">
+                    <i class="bi bi-people"></i> <span>Quản lý nhân sự</span>
                 </a>
             </li>
         </ul>
@@ -72,6 +79,7 @@
             </div>
             <div class="d-grid gap-1">
                 <button id="btnLogin" class="btn btn-sm btn-primary-custom w-100" onclick="showLoginModal()">Đăng nhập</button>
+                <button id="btnMySignature" class="btn btn-sm btn-outline-success w-100 admin-only" onclick="openMySignatureModal()" style="border-radius:8px;display:none"><i class="bi bi-pen me-1"></i>Chữ ký của tôi</button>
                 <button id="btnChangePin" class="btn btn-sm btn-outline-secondary w-100" onclick="showChangePinModal()" style="display:none;border-radius:8px">Đổi PIN</button>
                 <button id="btnLogout" class="btn btn-sm btn-outline-danger w-100" onclick="logout()" style="display:none;border-radius:8px">Đăng xuất</button>
             </div>
@@ -128,9 +136,24 @@
                             <input type="text" id="searchInput" placeholder="Tìm kiếm công việc..." oninput="syncSearch(this.value)">
                         </div>
                         <div class="task-command-actions">
-                            <button class="toolbar-icon-btn" type="button" onclick="switchTab('pills-report',document.querySelector('[onclick*=pills-report]'));loadDashboard()" title="Thống kê" aria-label="Mở báo cáo thống kê">
+                            <button class="toolbar-icon-btn" type="button" onclick="switchTab('pills-report',document.querySelector('#sidebar [onclick*=pills-report]'));loadDashboard()" title="Thống kê" aria-label="Mở báo cáo thống kê">
                                 <i class="bi bi-bar-chart-line" aria-hidden="true"></i>
                             </button>
+                            <button class="toolbar-icon-btn" type="button" onclick="resetFilters()" title="Đặt lại bộ lọc" aria-label="Đặt lại bộ lọc">
+                                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                            </button>
+                            <div class="dropdown">
+                                <button class="btn-outline-custom dropdown-toggle" type="button" data-bs-toggle="dropdown" title="Xuất danh sách công việc">
+                                    <i class="bi bi-download"></i> Xuất file
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
+                                    <li><button class="dropdown-item" type="button" onclick="exportTasksSection('xlsx')"><i class="bi bi-file-earmark-excel text-success"></i>Excel (.xlsx)</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportTasksSection('csv')"><i class="bi bi-filetype-csv text-info"></i>CSV (.csv)</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportTasksSection('doc')"><i class="bi bi-file-earmark-word text-primary"></i>Word (.doc)</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportTasksSection('pdf')"><i class="bi bi-filetype-pdf text-danger"></i>PDF / In A4</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportTasksSection('json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
+                                </ul>
+                            </div>
                             <button class="btn-outline-custom admin-only" onclick="triggerBulkEmail(this)">
                                 <i class="bi bi-envelope"></i> Gửi mail
                             </button>
@@ -186,7 +209,7 @@
                                 <button class="view-toggle-btn" data-view="kanban" onclick="switchView('kanban',this)">
                                     <i class="bi bi-kanban"></i> Kanban
                                 </button>
-                                <button class="view-toggle-btn" data-view="calendar" onclick="switchTab('pills-report',document.querySelector('[onclick*=pills-report]'));loadDashboard()">
+                                <button class="view-toggle-btn" data-view="calendar" onclick="switchTab('pills-report',document.querySelector('#sidebar [onclick*=pills-report]'));loadDashboard()">
                                     <i class="bi bi-calendar3"></i> Lịch
                                 </button>
                             </div>
@@ -197,11 +220,29 @@
                             </div>
                         </div>
                     </div>
+
+                    <div class="status-tabs pb-0">
+                        <button type="button" class="status-tab active" data-status="all" onclick="filterByStatus('all', this)">
+                            Tất cả <span class="tab-count" id="count-all">0</span>
+                        </button>
+                        <button type="button" class="status-tab" data-status="doing" onclick="filterByStatus('doing', this)">
+                            Đang làm <span class="tab-count" id="count-doing">0</span>
+                        </button>
+                        <button type="button" class="status-tab" data-status="waiting" onclick="filterByStatus('waiting', this)">
+                            Chờ duyệt <span class="tab-count" id="count-waiting">0</span>
+                        </button>
+                        <button type="button" class="status-tab" data-status="overdue" onclick="filterByStatus('overdue', this)">
+                            Quá hạn <span class="tab-count tab-count-danger" id="count-overdue">0</span>
+                        </button>
+                        <button type="button" class="status-tab" data-status="todo" onclick="filterByStatus('todo', this)">
+                            Mới giao <span class="tab-count" id="count-todo">0</span>
+                        </button>
+                        <button type="button" class="status-tab" data-status="done" onclick="filterByStatus('done', this)">
+                            Hoàn thành <span class="tab-count tab-count-success" id="count-done">0</span>
+                        </button>
+                    </div>
                 </div>
-                <!-- Hidden filter text for desktop search sync -->
-                <input type="hidden" id="filterText">
                 <input type="hidden" id="quickFilterMode">
-                <input type="hidden" id="statusTabFilter">
 
                 <!-- Table View -->
                 <div id="tableViewContainer" class="card-modern">
@@ -262,7 +303,18 @@
                         <input type="month" class="form-control form-control-sm" id="reportMonthSelect" onchange="updateReport()" style="width:160px">
                     </div>
                     <div class="d-flex gap-2">
-                        <button class="btn btn-sm btn-outline-success" onclick="exportExcelReport()" style="border-radius:8px"><i class="bi bi-file-earmark-excel me-1"></i>Xuất Excel</button>
+                        <div class="dropdown">
+                            <button class="btn btn-sm btn-outline-success dropdown-toggle" type="button" data-bs-toggle="dropdown" style="border-radius:8px">
+                                <i class="bi bi-download me-1"></i>Xuất báo cáo
+                            </button>
+                            <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
+                                <li><button class="dropdown-item" type="button" onclick="exportReportSection('xlsx')"><i class="bi bi-file-earmark-excel text-success"></i>Excel (.xlsx)</button></li>
+                                <li><button class="dropdown-item" type="button" onclick="exportReportSection('csv')"><i class="bi bi-filetype-csv text-info"></i>CSV (.csv)</button></li>
+                                <li><button class="dropdown-item" type="button" onclick="exportReportSection('doc')"><i class="bi bi-file-earmark-word text-primary"></i>Word (.doc)</button></li>
+                                <li><button class="dropdown-item" type="button" onclick="exportReportSection('pdf')"><i class="bi bi-filetype-pdf text-danger"></i>PDF / In A4</button></li>
+                                <li><button class="dropdown-item" type="button" onclick="exportReportSection('json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
+                            </ul>
+                        </div>
                     </div>
                 </div>
 
@@ -271,31 +323,31 @@
                     <div class="col-6 col-lg">
                         <div class="stat-card">
                             <div class="stat-icon-wrapper" style="background:#dbeafe;color:#3b82f6"><i class="bi bi-grid-3x3-gap-fill"></i></div>
-                            <div><div class="text-muted small fw-bold" style="font-size:0.72rem">TỔNG CỘNG</div><h3 class="fw-bold mb-0" id="stat-total" style="color:var(--text-main)">0</h3></div>
+                            <div><div class="text-muted small fw-bold" style="font-size:0.76rem">Tổng cộng</div><h3 class="fw-bold mb-0" id="stat-total" style="color:var(--text-main)">0</h3></div>
                         </div>
                     </div>
                     <div class="col-6 col-lg">
                         <div class="stat-card">
                             <div class="stat-icon-wrapper" style="background:#dcfce7;color:#10b981"><i class="bi bi-check-circle-fill"></i></div>
-                            <div><div class="text-muted small fw-bold" style="font-size:0.72rem">HOÀN THÀNH</div><h3 class="fw-bold mb-0" id="stat-done" style="color:var(--text-main)">0</h3></div>
+                            <div><div class="text-muted small fw-bold" style="font-size:0.76rem">Hoàn thành</div><h3 class="fw-bold mb-0" id="stat-done" style="color:var(--text-main)">0</h3></div>
                         </div>
                     </div>
                     <div class="col-6 col-lg">
                         <div class="stat-card">
                             <div class="stat-icon-wrapper" style="background:#dbeafe;color:#3b82f6"><i class="bi bi-hourglass-split"></i></div>
-                            <div><div class="text-muted small fw-bold" style="font-size:0.72rem">CHỈ ĐẠO</div><h3 class="fw-bold mb-0" id="stat-doing-deadline" style="color:var(--text-main)">0</h3></div>
+                            <div><div class="text-muted small fw-bold" style="font-size:0.76rem">Chỉ đạo</div><h3 class="fw-bold mb-0" id="stat-doing-deadline" style="color:var(--text-main)">0</h3></div>
                         </div>
                     </div>
                     <div class="col-6 col-lg">
                         <div class="stat-card">
                             <div class="stat-icon-wrapper" style="background:#f0fdf4;color:#16a34a"><i class="bi bi-arrow-repeat"></i></div>
-                            <div><div class="text-muted small fw-bold" style="font-size:0.72rem">THƯỜNG QUY</div><h3 class="fw-bold mb-0" id="stat-doing-routine" style="color:var(--text-main)">0</h3></div>
+                            <div><div class="text-muted small fw-bold" style="font-size:0.76rem">Thường quy</div><h3 class="fw-bold mb-0" id="stat-doing-routine" style="color:var(--text-main)">0</h3></div>
                         </div>
                     </div>
                     <div class="col-6 col-lg">
                         <div class="stat-card">
                             <div class="stat-icon-wrapper" style="background:#fee2e2;color:#ef4444"><i class="bi bi-exclamation-triangle-fill"></i></div>
-                            <div><div class="text-muted small fw-bold" style="font-size:0.72rem">QUÁ HẠN</div><h3 class="fw-bold mb-0 text-danger" id="stat-overdue">0</h3></div>
+                            <div><div class="text-muted small fw-bold" style="font-size:0.76rem">Quá hạn</div><h3 class="fw-bold mb-0 text-danger" id="stat-overdue">0</h3></div>
                         </div>
                     </div>
                 </div>
@@ -326,13 +378,13 @@
                     <div class="col-md-6">
                         <div class="stat-card">
                             <div class="stat-icon-wrapper" style="background:#fee2e2;color:#ef4444"><i class="bi bi-exclamation-triangle-fill"></i></div>
-                            <div><div class="text-muted small fw-bold">VI PHẠM</div><h3 class="fw-bold mb-0" id="complianceViolationCount" style="color:var(--text-main)">0</h3></div>
+                            <div><div class="text-muted small fw-bold">Vi phạm</div><h3 class="fw-bold mb-0" id="complianceViolationCount" style="color:var(--text-main)">0</h3></div>
                         </div>
                     </div>
                     <div class="col-md-6">
                         <div class="stat-card">
                             <div class="stat-icon-wrapper" style="background:#fef3c7;color:#f59e0b"><i class="bi bi-trophy-fill"></i></div>
-                            <div><div class="text-muted small fw-bold">KHEN THƯỞNG</div><h3 class="fw-bold mb-0" id="complianceRewardCount" style="color:var(--text-main)">0</h3></div>
+                            <div><div class="text-muted small fw-bold">Khen thưởng</div><h3 class="fw-bold mb-0" id="complianceRewardCount" style="color:var(--text-main)">0</h3></div>
                         </div>
                     </div>
                 </div>
@@ -340,9 +392,23 @@
                 <div class="card-modern">
                     <div class="card-header-modern">
                         <span><i class="bi bi-table me-1"></i>Lịch sử nội quy</span>
-                        <button class="btn-compliance-action admin-only" onclick="showComplianceModal()" style="padding:5px 14px;font-size:0.76rem;border-radius:8px;">
-                            <i class="bi bi-plus-circle"></i> Ghi nhận mới
-                        </button>
+                        <div class="d-flex align-items-center gap-2">
+                            <div class="dropdown">
+                                <button class="btn btn-sm btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" style="border-radius:8px;font-size:0.76rem">
+                                    <i class="bi bi-download me-1"></i>Xuất file
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
+                                    <li><button class="dropdown-item" type="button" onclick="exportComplianceSection('xlsx')"><i class="bi bi-file-earmark-excel text-success"></i>Excel (.xlsx)</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportComplianceSection('csv')"><i class="bi bi-filetype-csv text-info"></i>CSV (.csv)</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportComplianceSection('doc')"><i class="bi bi-file-earmark-word text-primary"></i>Word (.doc)</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportComplianceSection('pdf')"><i class="bi bi-filetype-pdf text-danger"></i>PDF / In A4</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportComplianceSection('json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
+                                </ul>
+                            </div>
+                            <button class="btn-compliance-action admin-only" onclick="showComplianceModal()" style="padding:5px 14px;font-size:0.76rem;border-radius:8px;">
+                                <i class="bi bi-plus-circle"></i> Ghi nhận mới
+                            </button>
+                        </div>
                     </div>
                     <div class="table-responsive">
                         <table class="table-modern">
@@ -359,6 +425,208 @@
                             </thead>
                             <tbody id="complianceBody"></tbody>
                         </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══ TAB: BRIEFING MINUTES (BIÊN BẢN GIAO BAN) ═══ -->
+            <div id="pills-briefing" class="tab-pane-custom d-none fade-in">
+                <div id="briefingAuthGate" class="card-modern p-5 text-center">
+                    <div class="mb-3" style="font-size:2.8rem;color:var(--primary)"><i class="bi bi-shield-lock"></i></div>
+                    <h5 class="fw-bold mb-2">Biên bản Họp Giao ban Nội bộ</h5>
+                    <p class="text-muted small mb-4">Vui lòng đăng nhập bằng tài khoản Khoa Dược để xem, soạn thảo, ký duyệt online và truy cập file lưu trữ Google Drive.</p>
+                    <button type="button" class="btn btn-primary-custom btn-rounded px-4" onclick="showLoginModal()">
+                        <i class="bi bi-box-arrow-in-right me-2"></i>Đăng nhập ngay
+                    </button>
+                </div>
+
+                <div id="briefingMainArea" class="d-none">
+                    <!-- Summary stats -->
+                    <div class="row g-3 mb-3">
+                        <div class="col-6 col-lg-3">
+                            <div class="stat-card">
+                                <div class="stat-icon-wrapper" style="background:#dbeafe;color:#3b82f6"><i class="bi bi-journal-text"></i></div>
+                                <div><div class="text-muted small fw-bold" style="font-size:0.76rem">Tổng biên bản</div><h3 class="fw-bold mb-0" id="briefingStatTotal" style="color:var(--text-main)">0</h3></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3">
+                            <div class="stat-card">
+                                <div class="stat-icon-wrapper" style="background:#dcfce7;color:#10b981"><i class="bi bi-patch-check-fill"></i></div>
+                                <div><div class="text-muted small fw-bold" style="font-size:0.76rem">Đã ký &amp; lưu Drive</div><h3 class="fw-bold mb-0" id="briefingStatSigned" style="color:var(--text-main)">0</h3></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3">
+                            <div class="stat-card">
+                                <div class="stat-icon-wrapper" style="background:#fef3c7;color:#d97706"><i class="bi bi-pen-fill"></i></div>
+                                <div><div class="text-muted small fw-bold" style="font-size:0.76rem">Chờ Admin ký</div><h3 class="fw-bold mb-0" id="briefingStatPending" style="color:var(--text-main)">0</h3></div>
+                            </div>
+                        </div>
+                        <div class="col-6 col-lg-3">
+                            <div class="stat-card">
+                                <div class="stat-icon-wrapper" style="background:#f1f5f9;color:#64748b"><i class="bi bi-file-earmark"></i></div>
+                                <div><div class="text-muted small fw-bold" style="font-size:0.76rem">Bản nháp</div><h3 class="fw-bold mb-0" id="briefingStatDraft" style="color:var(--text-main)">0</h3></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Toolbar -->
+                    <div class="task-command-panel">
+                        <div class="task-command-main">
+                            <div class="task-search-shell">
+                                <i class="bi bi-search"></i>
+                                <input type="text" id="briefingSearchInput" placeholder="Tìm theo ngày, tiêu đề, chủ trì, thư ký..." oninput="renderBriefings()">
+                            </div>
+                            <div class="task-command-actions">
+                                <div class="dropdown">
+                                    <button class="btn-outline-custom dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                                        <i class="bi bi-download"></i> Xuất danh sách
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
+                                        <li><button class="dropdown-item" type="button" onclick="exportBriefingsList('xlsx')"><i class="bi bi-file-earmark-excel text-success"></i>Excel (.xlsx)</button></li>
+                                        <li><button class="dropdown-item" type="button" onclick="exportBriefingsList('csv')"><i class="bi bi-filetype-csv text-info"></i>CSV (.csv)</button></li>
+                                        <li><button class="dropdown-item" type="button" onclick="exportBriefingsList('doc')"><i class="bi bi-file-earmark-word text-primary"></i>Word (.doc)</button></li>
+                                        <li><button class="dropdown-item" type="button" onclick="exportBriefingsList('pdf')"><i class="bi bi-filetype-pdf text-danger"></i>PDF / In A4</button></li>
+                                        <li><button class="dropdown-item" type="button" onclick="exportBriefingsList('json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
+                                    </ul>
+                                </div>
+                                <button type="button" class="btn-create-task" onclick="openBriefingEditor()">
+                                    <i class="bi bi-plus-lg"></i> Lập biên bản mới
+                                </button>
+                            </div>
+                        </div>
+                        <div class="row g-2">
+                            <div class="col-md-3 col-6">
+                                <label class="form-label-custom">Tháng họp</label>
+                                <input type="month" class="form-control form-control-sm form-control-custom" id="briefingFilterMonth" onchange="renderBriefings()">
+                            </div>
+                            <div class="col-md-3 col-6">
+                                <label class="form-label-custom">Trạng thái ký</label>
+                                <select class="form-select form-select-sm form-select-custom" id="briefingFilterStatus" onchange="renderBriefings()">
+                                    <option value="">Tất cả</option>
+                                    <option value="Draft">Bản nháp</option>
+                                    <option value="PendingSign">Chờ Admin ký</option>
+                                    <option value="Signed">Đã ký &amp; lưu Drive</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Table -->
+                    <div class="card-modern">
+                        <div class="card-header-modern">
+                            <span><i class="bi bi-journal-check me-1"></i>Danh sách Biên bản Giao ban</span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary btn-rounded" onclick="loadBriefings()">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Làm mới
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table-modern">
+                                <thead>
+                                    <tr>
+                                        <th style="width:55px" class="text-center">STT</th>
+                                        <th style="width:110px">Ngày họp</th>
+                                        <th style="min-width:210px">Biên bản</th>
+                                        <th style="min-width:190px">Chủ trì / Thư ký</th>
+                                        <th style="width:155px">Trạng thái</th>
+                                        <th style="width:115px" class="text-center">Google Drive</th>
+                                        <th style="min-width:210px" class="text-end">Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="briefingBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ═══ TAB: STAFF MANAGEMENT (QUẢN LÝ NHÂN SỰ - ADMIN) ═══ -->
+            <div id="pills-staff" class="tab-pane-custom d-none fade-in">
+                <div id="staffAdminGate" class="card-modern p-5 text-center">
+                    <div class="mb-3" style="font-size:2.8rem;color:var(--primary)"><i class="bi bi-person-lock"></i></div>
+                    <h5 class="fw-bold mb-2">Quản lý thành viên Khoa Dược</h5>
+                    <p class="text-muted small mb-4">Chỉ tài khoản Admin mới có quyền thêm, sửa, phân quyền và xóa thành viên.</p>
+                    <button type="button" class="btn btn-primary-custom btn-rounded px-4" onclick="showLoginModal()">
+                        <i class="bi bi-box-arrow-in-right me-2"></i>Đăng nhập Admin
+                    </button>
+                </div>
+
+                <div id="staffMainArea" class="d-none">
+                    <div class="row g-3 mb-3">
+                        <div class="col-md-4">
+                            <div class="stat-card">
+                                <div class="stat-icon-wrapper" style="background:#dbeafe;color:#3b82f6"><i class="bi bi-people-fill"></i></div>
+                                <div><div class="text-muted small fw-bold">Tổng thành viên</div><h3 class="fw-bold mb-0" id="staffStatTotal" style="color:var(--text-main)">0</h3></div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="stat-card">
+                                <div class="stat-icon-wrapper" style="background:#dcfce7;color:#10b981"><i class="bi bi-shield-check"></i></div>
+                                <div><div class="text-muted small fw-bold">Admin / Quản lý</div><h3 class="fw-bold mb-0" id="staffStatAdmin" style="color:var(--text-main)">0</h3></div>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="stat-card">
+                                <div class="stat-icon-wrapper" style="background:#f1f5f9;color:#64748b"><i class="bi bi-person-badge"></i></div>
+                                <div><div class="text-muted small fw-bold">Thành viên</div><h3 class="fw-bold mb-0" id="staffStatUser" style="color:var(--text-main)">0</h3></div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="task-command-panel">
+                        <div class="task-command-main">
+                            <div class="task-search-shell">
+                                <i class="bi bi-search"></i>
+                                <input type="text" id="staffSearchInput" placeholder="Tìm theo họ tên, chức vụ, tên đăng nhập, email..." oninput="renderStaffTable()">
+                            </div>
+                            <div class="task-command-actions">
+                                <select class="form-select form-select-sm form-select-custom" id="staffRoleFilter" onchange="renderStaffTable()" style="width:160px">
+                                    <option value="">Tất cả vai trò</option>
+                                    <option value="Admin">Admin</option>
+                                    <option value="User">Thành viên</option>
+                                </select>
+                                <div class="dropdown">
+                                    <button class="btn-outline-custom dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                                        <i class="bi bi-download"></i> Xuất file
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
+                                        <li><button class="dropdown-item" type="button" onclick="exportStaffSection('xlsx')"><i class="bi bi-file-earmark-excel text-success"></i>Excel (.xlsx)</button></li>
+                                        <li><button class="dropdown-item" type="button" onclick="exportStaffSection('csv')"><i class="bi bi-filetype-csv text-info"></i>CSV (.csv)</button></li>
+                                        <li><button class="dropdown-item" type="button" onclick="exportStaffSection('doc')"><i class="bi bi-file-earmark-word text-primary"></i>Word (.doc)</button></li>
+                                        <li><button class="dropdown-item" type="button" onclick="exportStaffSection('pdf')"><i class="bi bi-filetype-pdf text-danger"></i>PDF / In A4</button></li>
+                                        <li><button class="dropdown-item" type="button" onclick="exportStaffSection('json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
+                                    </ul>
+                                </div>
+                                <button type="button" class="btn-create-task" onclick="openStaffModal()">
+                                    <i class="bi bi-person-plus-fill"></i> Thêm thành viên
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="card-modern">
+                        <div class="card-header-modern">
+                            <span><i class="bi bi-person-lines-fill me-1"></i>Danh sách thành viên &amp; chức vụ</span>
+                            <button type="button" class="btn btn-sm btn-outline-secondary btn-rounded" onclick="loadStaffManagement()">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Làm mới
+                            </button>
+                        </div>
+                        <div class="table-responsive">
+                            <table class="table-modern">
+                                <thead>
+                                    <tr>
+                                        <th style="width:55px" class="text-center">STT</th>
+                                        <th style="width:140px">Tên đăng nhập</th>
+                                        <th style="min-width:190px">Họ và tên</th>
+                                        <th style="min-width:150px">Chức vụ</th>
+                                        <th style="width:120px">Vai trò</th>
+                                        <th style="min-width:180px">Email</th>
+                                        <th style="width:140px">Chữ ký</th>
+                                        <th style="width:110px" class="text-end">Thao tác</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="staffBody"></tbody>
+                            </table>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -394,64 +662,6 @@
                     <button type="button" class="btn btn-light border btn-rounded" data-bs-dismiss="modal">Hủy</button>
                     <button type="button" class="btn btn-success fw-bold px-4 btn-rounded" id="btnSubmitReport" onclick="submitReport()">Gửi báo cáo</button>
                 </div>
-            </div>
-        </div>
-    </div>
-</div>
-
-<!-- Edit Task Modal -->
-<div class="modal fade" id="editTaskModal" tabindex="-1">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
-        <div class="modal-content modal-content-custom">
-            <div class="modal-header modal-header-warning">
-                <h5 class="modal-title fw-bold">✏️ Chỉnh sửa Công việc</h5>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
-            </div>
-            <div class="modal-body p-4">
-                <form id="editTaskForm">
-                    <input type="hidden" id="editTaskId">
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small">Tên công việc</label>
-                        <input type="text" class="form-control form-control-custom" id="editTaskName" required>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small">Người thực hiện</label>
-                        <div class="dropdown">
-                            <button class="btn w-100 d-flex justify-content-between align-items-center dropdown-toggle" type="button" data-bs-toggle="dropdown" data-bs-auto-close="outside"
-                                style="background:var(--bg-body);border:1px solid var(--border-color);color:var(--text-main);border-radius:10px;font-weight:500;">
-                                <span><i class="bi bi-people me-2" style="color:var(--primary);"></i><span id="editSelectedText">-- Chọn nhân sự --</span></span>
-                                <span class="badge rounded-pill ms-2" id="editSelectedCount" style="background:var(--primary);">0</span>
-                            </button>
-                            <div class="dropdown-menu w-100 p-0 shadow border-0 mt-1" style="max-height:220px;overflow-y:auto;border-radius:12px;background:var(--surface);">
-                                <div id="editCheckboxContainer"></div>
-                            </div>
-                        </div>
-                        <select id="editHiddenAssigneeSelect" multiple class="d-none"></select>
-                    </div>
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold small">Hạn chót</label>
-                            <input type="date" class="form-control form-control-custom" id="editTaskDeadline">
-                        </div>
-                        <div class="col-md-6">
-                            <label class="form-label fw-bold small">Độ khó</label>
-                            <select class="form-select form-select-custom" id="editTaskDifficulty">
-                                <option value="1">🟢 Thấp</option>
-                                <option value="2">🔵 Trung bình</option>
-                                <option value="3">🟠 Cao</option>
-                                <option value="4">🔴 Khẩn cấp</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label fw-bold small">Ghi chú</label>
-                        <textarea class="form-control form-control-custom" id="editTaskNotes" rows="3"></textarea>
-                    </div>
-                    <div class="d-flex justify-content-end gap-2 mt-4 pt-3 modal-footer-custom">
-                        <button type="button" class="btn btn-light border btn-rounded" data-bs-dismiss="modal">Hủy</button>
-                        <button type="button" class="btn btn-primary fw-bold btn-rounded" onclick="submitEditTask()">Lưu thay đổi</button>
-                    </div>
-                </form>
             </div>
         </div>
     </div>
@@ -737,7 +947,7 @@
       <div class="modal-footer modal-footer-custom">
         <button type="button" class="btn btn-outline-secondary btn-rounded" data-bs-dismiss="modal">Hủy</button>
         <button type="submit" form="taskForm" class="btn btn-primary-custom btn-rounded" id="submitBtn">
-          <i class="bi bi-send-fill me-2"></i>LƯU CÔNG VIỆC
+          <i class="bi bi-send-fill me-2"></i>Lưu công việc
         </button>
       </div>
     </div>
@@ -800,6 +1010,321 @@
   </div>
 </div>
 
+<!-- ═══ MODAL: Soạn / Sửa Biên bản Giao ban ═══ -->
+<div class="modal fade" id="briefingEditorModal" tabindex="-1" aria-labelledby="briefingEditorModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content modal-content-custom">
+      <div class="modal-header modal-header-primary">
+        <div>
+          <h5 class="modal-title fw-bold mb-0" id="briefingEditorModalLabel">Lập biên bản họp giao ban mới</h5>
+          <small class="opacity-75">Biên bản họp giao ban Khoa Dược - VT - TBYT (28 - 30 phút/buổi)</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-3 p-md-4" id="briefingEditorBody"></div>
+      <div class="modal-footer modal-footer-custom d-flex justify-content-between flex-wrap gap-2">
+        <button type="button" class="btn btn-outline-secondary btn-rounded" data-bs-dismiss="modal">Hủy</button>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+          <button type="button" class="btn btn-outline-primary btn-rounded" id="btnBriefingSaveDraft" onclick="saveBriefingForm('Draft', false)">
+            <i class="bi bi-save me-1"></i>Lưu nháp
+          </button>
+          <button type="button" class="btn btn-warning text-dark fw-bold btn-rounded" id="btnBriefingSendSign" onclick="saveBriefingForm('PendingSign', false)">
+            <i class="bi bi-send-check me-1"></i>Hoàn tất &amp; Chờ Admin ký
+          </button>
+          <button type="button" class="btn btn-success fw-bold btn-rounded admin-only" id="btnBriefingSaveAndSign" onclick="saveBriefingForm('PendingSign', true)">
+            <i class="bi bi-pen-fill me-1"></i>Lưu &amp; Ký online
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODAL: Xem trước & Xuất Biên bản Giao ban ═══ -->
+<div class="modal fade" id="briefingPreviewModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content modal-content-custom">
+      <div class="modal-header modal-header-custom flex-wrap gap-2">
+        <div>
+          <h5 class="modal-title fw-bold mb-1" id="briefingPreviewTitle">Biên bản Giao ban</h5>
+          <div id="briefingPreviewMeta"></div>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap ms-auto">
+          <div id="briefingPreviewActions" class="d-flex align-items-center gap-2 flex-wrap"></div>
+          <button type="button" class="btn-close ms-2" data-bs-dismiss="modal" aria-label="Close"></button>
+        </div>
+      </div>
+      <div class="modal-body p-3 p-md-4" style="background:var(--bg-body)">
+        <div class="briefing-doc-paper" id="briefingPreviewPaper"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODAL: Admin Ký Online Biên bản Giao ban ═══ -->
+<div class="modal fade" id="briefingSignModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content modal-content-custom">
+      <div class="modal-header modal-header-success">
+        <div>
+          <h5 class="modal-title fw-bold mb-0"><i class="bi bi-pen-fill me-2"></i>Ký duyệt Online &amp; Lưu Google Drive</h5>
+          <small class="opacity-75">Chữ ký của Chủ trì sẽ được gắn vào biên bản PDF và lưu trữ trên Google Drive</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-3 p-md-4">
+        <div class="alert alert-light border mb-3 small" id="signBriefingSummary"></div>
+
+        <div class="row g-3">
+          <div class="col-lg-7">
+            <label class="form-label-custom">Xem lại nội dung biên bản trước khi ký</label>
+            <div class="briefing-doc-paper" id="signBriefingDocPreview" style="max-height:420px;overflow-y:auto"></div>
+          </div>
+          <div class="col-lg-5">
+            <div class="mb-3">
+              <label class="form-label-custom">Họ tên Chủ trì ký duyệt</label>
+              <input type="text" class="form-control form-control-custom" id="signBriefingSignerName" value="Nguyễn Thị Hương Giang">
+            </div>
+
+            <div class="view-toggle-group mb-3 w-100">
+              <button type="button" class="view-toggle-btn active flex-fill justify-content-center" id="btnSigModeSaved" onclick="switchSignatureMode('saved')">
+                <i class="bi bi-patch-check"></i> Chữ ký đã lưu
+              </button>
+              <button type="button" class="view-toggle-btn flex-fill justify-content-center" id="btnSigModeUpload" onclick="switchSignatureMode('upload')">
+                <i class="bi bi-image"></i> Tải ảnh khác
+              </button>
+              <button type="button" class="view-toggle-btn flex-fill justify-content-center" id="btnSigModeDraw" onclick="switchSignatureMode('draw')">
+                <i class="bi bi-pen"></i> Ký tay
+              </button>
+            </div>
+
+            <!-- Chế độ 1: Chữ ký mặc định đã lưu của Admin -->
+            <div id="signSavedModePane">
+              <div class="signature-pad-wrap">
+                <div id="signSavedAvailableBox" class="d-none py-2">
+                  <div class="small text-success fw-semibold mb-2">
+                    <i class="bi bi-check-circle-fill me-1"></i>Đã nạp sẵn chữ ký online của tài khoản
+                  </div>
+                  <img id="signSavedPreviewImg" src="" alt="Chữ ký đã lưu" style="max-height:135px;max-width:100%;object-fit:contain">
+                  <div id="signSavedMetaText" class="text-muted small mt-2">Sẵn sàng ký 1 chạm vào biên bản.</div>
+                  <div class="mt-2 d-flex justify-content-center gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="openMySignatureModal(true)">
+                      <i class="bi bi-arrow-repeat me-1"></i>Đổi chữ ký mặc định
+                    </button>
+                  </div>
+                </div>
+                <div id="signSavedMissingBox" class="py-3">
+                  <i class="bi bi-person-badge fs-3 d-block mb-1 text-warning"></i>
+                  <div class="fw-semibold small mb-1">Tài khoản Admin này chưa cài đặt chữ ký sẵn</div>
+                  <div class="text-muted small mb-3">Hãy tải lên 1 ảnh chữ ký mặc định để các lần sau chỉ cần bấm ký là xong.</div>
+                  <div class="d-flex justify-content-center gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-primary-custom rounded-pill px-3" onclick="openMySignatureModal(true)">
+                      <i class="bi bi-cloud-arrow-up me-1"></i>Cài chữ ký mặc định
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="switchSignatureMode('upload')">
+                      <i class="bi bi-image me-1"></i>Tải ảnh ký ngay
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Chế độ 2: Tải ảnh chữ ký khác -->
+            <div id="signUploadModePane" class="d-none">
+              <div class="mb-2">
+                <label class="form-label-custom">Chọn ảnh chữ ký mới (PNG, JPG, WEBP, SVG)</label>
+                <input type="file" class="form-control form-control-sm form-control-custom" id="signSignatureImageInput" accept="image/png,image/jpeg,image/webp,image/svg+xml" onchange="handleSignatureImageUpload(this)">
+              </div>
+              <div class="d-flex flex-wrap gap-3 mb-2 small">
+                <label class="form-check-label d-flex align-items-center gap-1 cursor-pointer">
+                  <input type="checkbox" class="form-check-input" id="signRemoveBgCheckbox" checked onchange="reprocessUploadedSignatureBg()">
+                  <span>Tự làm trong suốt nền trắng</span>
+                </label>
+                <label class="form-check-label d-flex align-items-center gap-1 cursor-pointer">
+                  <input type="checkbox" class="form-check-input" id="signRememberCheckbox" checked>
+                  <span>Lưu làm chữ ký mặc định của tôi</span>
+                </label>
+              </div>
+              <div class="signature-pad-wrap">
+                <div id="signUploadEmptyHint" class="text-muted small py-4">
+                  <i class="bi bi-cloud-arrow-up fs-3 d-block mb-1 opacity-50"></i>
+                  Chưa chọn ảnh chữ ký. Hãy tải file ảnh chữ ký lên để xem trước.
+                </div>
+                <div id="signUploadPreviewBox" class="d-none py-2">
+                  <img id="signUploadPreviewImg" src="" alt="Xem trước chữ ký" style="max-height:140px;max-width:100%;object-fit:contain">
+                  <div class="mt-2">
+                    <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="clearUploadedSignature()">
+                      <i class="bi bi-trash3 me-1"></i>Xóa ảnh chữ ký
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Chế độ 3: Ký tay trực tiếp -->
+            <div id="signDrawModePane" class="d-none">
+              <div class="mb-2 d-flex justify-content-between align-items-center">
+                <label class="form-label-custom mb-0">Vẽ chữ ký tay online</label>
+                <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="clearSignaturePad()">
+                  <i class="bi bi-eraser me-1"></i>Xóa ký lại
+                </button>
+              </div>
+              <div class="signature-pad-wrap">
+                <canvas id="briefingSignatureCanvas" class="signature-canvas" width="460" height="170"></canvas>
+                <div class="text-muted small mt-1">Ký trực tiếp bằng chuột hoặc cảm ứng vào khung trên</div>
+              </div>
+              <label class="form-check-label d-flex align-items-center gap-1 cursor-pointer small mt-2">
+                <input type="checkbox" class="form-check-input" id="signDrawSaveDefaultCheckbox">
+                <span>Lưu nét ký này làm chữ ký mặc định của tôi</span>
+              </label>
+            </div>
+
+            <div class="mt-3 p-3 rounded-3 small" style="background:var(--primary-bg);color:var(--primary-dark)">
+              <i class="bi bi-info-circle-fill me-1"></i>
+              Sau khi xác nhận, hệ thống sẽ gắn chữ ký này vào biên bản <b>PDF chính thức</b> và tự động lưu vào thư mục <code>BienBanGiaoBan_KhoaDuoc</code> trên Google Drive.
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer modal-footer-custom">
+        <button type="button" class="btn btn-outline-secondary btn-rounded" data-bs-dismiss="modal">Đóng</button>
+        <button type="button" class="btn btn-success fw-bold btn-rounded px-4" id="btnConfirmBriefingSign" onclick="submitBriefingSignature()">
+          <i class="bi bi-patch-check-fill me-1"></i>Xác nhận ký &amp; Lưu Google Drive
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODAL: Thêm / Sửa Thành viên ═══ -->
+<div class="modal fade" id="staffModal" tabindex="-1" aria-labelledby="staffModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content modal-content-custom">
+      <div class="modal-header modal-header-primary">
+        <div>
+          <h5 class="modal-title fw-bold mb-0" id="staffModalLabel">Thêm thành viên mới</h5>
+          <small class="opacity-75">Quản lý họ tên, chức vụ và quyền truy cập tách biệt</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-4">
+        <form id="staffForm" onsubmit="event.preventDefault(); submitStaffMember(document.getElementById('btnSaveStaff'))">
+          <input type="hidden" id="staffOriginalUsername">
+          <div class="row g-3">
+            <div class="col-md-6">
+              <label class="form-label-custom">Tên đăng nhập <span class="text-danger">*</span></label>
+              <input type="text" class="form-control form-control-custom" name="username" placeholder="VD: toan.km" required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label-custom">Mã PIN <span class="text-danger" id="staffPinHint">*</span></label>
+              <input type="password" class="form-control form-control-custom" name="pin" id="staffPinInput" placeholder="Nhập mã PIN...">
+            </div>
+            <div class="col-md-7">
+              <label class="form-label-custom">Họ và tên <span class="text-danger">*</span></label>
+              <input type="text" class="form-control form-control-custom" name="name" placeholder="VD: Kiều Mạnh Toàn" required>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label-custom">Chức vụ</label>
+              <input type="text" class="form-control form-control-custom" name="position" list="positionSuggestionsList" placeholder="VD: Tổ trưởng TTB">
+              <datalist id="positionSuggestionsList"></datalist>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label-custom">Vai trò hệ thống</label>
+              <select class="form-select form-select-custom" name="role" onchange="toggleStaffSignatureField()">
+                <option value="User">Thành viên</option>
+                <option value="Admin">Admin</option>
+              </select>
+            </div>
+            <div class="col-md-7">
+              <label class="form-label-custom">Email</label>
+              <input type="email" class="form-control form-control-custom" name="email" placeholder="example@gmail.com">
+            </div>
+            <div class="col-12 d-none" id="staffSignatureSection">
+              <label class="form-label-custom">Chữ ký online mặc định của Admin</label>
+              <input type="file" class="form-control form-control-sm form-control-custom mb-2" id="staffSignatureInput" accept="image/png,image/jpeg,image/webp,image/svg+xml" onchange="handleStaffSignatureUpload(this)">
+              <div class="d-flex align-items-center justify-content-between mb-2 small">
+                <label class="form-check-label d-flex align-items-center gap-1 cursor-pointer">
+                  <input type="checkbox" class="form-check-input" id="staffSignatureRemoveBgCheckbox" checked onchange="reprocessStaffSignatureBg()">
+                  <span>Tự làm trong suốt nền trắng</span>
+                </label>
+                <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-2 py-0 d-none" id="btnClearStaffSignature" onclick="clearStaffModalSignature()">
+                  <i class="bi bi-trash3 me-1"></i>Xóa chữ ký
+                </button>
+              </div>
+              <div class="signature-pad-wrap py-2">
+                <div id="staffSignatureEmptyHint" class="text-muted small py-2">
+                  Chưa cài chữ ký. Có thể tải lên ngay để Admin này ký biên bản 1 chạm.
+                </div>
+                <div id="staffSignaturePreviewBox" class="d-none">
+                  <img id="staffSignaturePreviewImg" src="" alt="Chữ ký Admin" style="max-height:90px;max-width:100%;object-fit:contain">
+                </div>
+              </div>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer modal-footer-custom">
+        <button type="button" class="btn btn-outline-secondary btn-rounded" data-bs-dismiss="modal">Hủy</button>
+        <button type="submit" form="staffForm" class="btn btn-primary-custom btn-rounded" id="btnSaveStaff">
+          <i class="bi bi-save me-1"></i>Lưu thành viên
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODAL: Cài đặt Chữ ký mặc định của tôi (Admin) ═══ -->
+<div class="modal fade" id="mySignatureModal" tabindex="-1" aria-labelledby="mySignatureModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content modal-content-custom">
+      <div class="modal-header modal-header-primary">
+        <div>
+          <h5 class="modal-title fw-bold mb-0" id="mySignatureModalLabel">Chữ ký online mặc định của tôi</h5>
+          <small class="opacity-75">Lưu sẵn trên tài khoản Admin để ký biên bản giao ban chỉ với 1 bấm</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body p-4">
+        <div class="mb-3 p-3 rounded-3 small" style="background:var(--primary-bg);color:var(--primary-dark)">
+          <i class="bi bi-person-check-fill me-1"></i>
+          Tài khoản đang đăng nhập: <b id="mySigOwnerName">Admin</b>. Mỗi Admin tải sẵn 1 chữ ký riêng; khi cần ký biên bản chỉ cần mở và bấm xác nhận.
+        </div>
+        <div class="mb-2">
+          <label class="form-label-custom">Chọn ảnh chữ ký (PNG, JPG, WEBP, SVG)</label>
+          <input type="file" class="form-control form-control-sm form-control-custom" id="mySigFileInput" accept="image/png,image/jpeg,image/webp,image/svg+xml" onchange="handleMySignatureUpload(this)">
+        </div>
+        <div class="mb-3 small">
+          <label class="form-check-label d-flex align-items-center gap-1 cursor-pointer">
+            <input type="checkbox" class="form-check-input" id="mySigRemoveBgCheckbox" checked onchange="reprocessMySignatureBg()">
+            <span>Tự làm trong suốt nền trắng (đẹp hơn khi chèn vào PDF)</span>
+          </label>
+        </div>
+        <div class="signature-pad-wrap">
+          <div id="mySigEmptyHint" class="text-muted small py-4">
+            <i class="bi bi-pen fs-3 d-block mb-1 opacity-50"></i>
+            Chưa có chữ ký mặc định trên tài khoản. Hãy tải ảnh chữ ký của bạn lên để lưu.
+          </div>
+          <div id="mySigPreviewBox" class="d-none py-2">
+            <img id="mySigPreviewImg" src="" alt="Xem trước chữ ký mặc định" style="max-height:140px;max-width:100%;object-fit:contain">
+            <div id="mySigUpdatedMeta" class="text-muted small mt-2"></div>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer modal-footer-custom justify-content-between">
+        <button type="button" class="btn btn-outline-danger btn-rounded d-none" id="btnDeleteMySignature" onclick="deleteMySignatureFromServer()">
+          <i class="bi bi-trash3 me-1"></i>Xóa chữ ký đã lưu
+        </button>
+        <div class="d-flex gap-2 ms-auto">
+          <button type="button" class="btn btn-outline-secondary btn-rounded" data-bs-dismiss="modal">Đóng</button>
+          <button type="button" class="btn btn-success fw-bold btn-rounded px-4" id="btnSaveMySignature" onclick="saveMySignatureToServer()">
+            <i class="bi bi-cloud-check-fill me-1"></i>Lưu chữ ký lên hệ thống
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ═══ SCRIPTS ═══ -->
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.9/index.global.min.js"></script>
@@ -813,6 +1338,9 @@
 <script src="js/notifications.js"></script>
 <script src="js/tasks.js"></script>
 <script src="js/compliance.js"></script>
+<script src="js/exporters.js"></script>
+<script src="js/briefing.js"></script>
+<script src="js/staff.js"></script>
 <script src="js/chat.js"></script>
 <script src="js/kanban.js"></script>
 <script src="js/task-actions.js"></script>

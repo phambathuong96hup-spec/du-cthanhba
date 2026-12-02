@@ -6,7 +6,7 @@ let notifications = [];
 let isFirstTaskLoad = true;
 let isFirstComplianceLoad = true;
 let lastTaskData = [];
-let lastComplianceLength = 0;
+let lastComplianceIds = new Set();
 let pollTimer = null;
 
 function startPolling(interval = 60000) {
@@ -45,24 +45,29 @@ function checkTaskNotifications(newData) {
 }
 
 function checkComplianceNotifications(newData) {
+    const rows = Array.isArray(newData) ? newData : [];
+    const currentIds = new Set(rows.map((item, idx) => String(item?.[0] || `${item?.[1] || ''}_${item?.[2] || ''}_${idx}`)));
     if (isFirstComplianceLoad) {
-        lastComplianceLength = newData.length;
+        lastComplianceIds = currentIds;
         isFirstComplianceLoad = false;
         return;
     }
-    if (newData.length > lastComplianceLength) {
-        const newItems = newData.slice(lastComplianceLength);
-        newItems.forEach(item => {
-            const type = String(item[3]).includes("Khen") ? "Khen thưởng" : "Vi phạm";
+    rows.forEach((item, idx) => {
+        const key = String(item?.[0] || `${item?.[1] || ''}_${item?.[2] || ''}_${idx}`);
+        if (!lastComplianceIds.has(key)) {
+            const hasExtraCol = item.length >= 6;
+            const rawType = hasExtraCol ? item[3] : item[3];
+            const type = String(rawType || '').includes("Khen") ? "Khen thưởng" : "Vi phạm";
             const title = type === "Khen thưởng" ? "🏆 Khen thưởng mới" : "⚠️ Vi phạm mới";
+            const content = hasExtraCol ? item[4] : item[3];
             addNotification(
                 type === "Khen thưởng" ? 'reward' : 'warn',
                 title,
-                `${item[2]}: ${item[4] || item[3]}`
+                `${item[2] || ''}: ${content || ''}`
             );
-        });
-    }
-    lastComplianceLength = newData.length;
+        }
+    });
+    lastComplianceIds = currentIds;
 }
 
 function addNotification(type, title, message) {

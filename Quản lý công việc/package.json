@@ -1,0 +1,15 @@
+{
+  "name": "quan-ly-cong-viec",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Module Quản lý công việc nội bộ - Khoa Dược TTYT khu vực Thanh Ba",
+  "scripts": {
+    "dev": "node scripts/dev-server.mjs",
+    "check": "node scripts/check.mjs",
+    "lint": "node scripts/check.mjs",
+    "test": "node tests/filters.test.mjs && node tests/review-fixes.test.mjs && node tests/briefing-and-exporters.test.mjs",
+    "build": "node scripts/check.mjs && node scripts/build.mjs",
+    "preview": "node scripts/dev-server.mjs --dist"
+  }
+}

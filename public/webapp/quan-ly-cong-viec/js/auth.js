@@ -4,14 +4,99 @@
 
 let currentUser = null;
 
+function normalizeUserSignatureObj(rawSig) {
+    if (!rawSig) return null;
+    if (typeof rawSig === 'string') {
+        const trimmed = rawSig.trim();
+        if (!trimmed) return null;
+        if (trimmed.indexOf('data:image/') === 0) {
+            return { fileId: '', fileUrl: '', updatedAt: '', dataUrl: trimmed };
+        }
+        return null;
+    }
+    if (typeof rawSig === 'object') {
+        const fileId = String(rawSig.fileId || '').trim();
+        const fileUrl = String(rawSig.fileUrl || '').trim();
+        const updatedAt = String(rawSig.updatedAt || '').trim();
+        const dataUrl = String(rawSig.dataUrl || '').trim();
+        if (!fileId && !fileUrl && !dataUrl) return null;
+        return { fileId, fileUrl, updatedAt, dataUrl };
+    }
+    return null;
+}
+
+function getSavedAdminSignatureDataUrl(user) {
+    const target = user || (typeof currentUser !== 'undefined' ? currentUser : null);
+    if (!target || !target.signature) return '';
+    return String(target.signature.dataUrl || '').trim();
+}
+
+function hasSavedAdminSignature(user) {
+    const target = user || (typeof currentUser !== 'undefined' ? currentUser : null);
+    if (!target || !target.signature) return false;
+    return !!(target.signature.dataUrl || target.signature.fileId || target.signature.fileUrl);
+}
+
+function persistUserSession(userObj) {
+    if (typeof sessionStorage === 'undefined') return;
+    if (!userObj) {
+        try { sessionStorage.removeItem('user'); } catch (_err) { /* ignore */ }
+        return;
+    }
+    try {
+        sessionStorage.setItem('user', JSON.stringify(userObj));
+    } catch (_err) {
+        try {
+            const slim = Object.assign({}, userObj);
+            if (slim.signature && slim.signature.dataUrl) {
+                slim.signature = Object.assign({}, slim.signature, { dataUrl: '' });
+            }
+            sessionStorage.setItem('user', JSON.stringify(slim));
+        } catch (_err2) { /* ignore */ }
+    }
+}
+
+function updateMySignatureButton() {
+    if (typeof document === 'undefined') return;
+    const btn = document.getElementById('btnMySignature');
+    if (!btn) return;
+    const isAdmin = typeof isAdminUser === 'function' ? isAdminUser(currentUser) : false;
+    if (!currentUser || !isAdmin) {
+        btn.style.display = 'none';
+        return;
+    }
+    btn.style.display = '';
+    if (hasSavedAdminSignature(currentUser)) {
+        btn.className = 'btn btn-sm btn-outline-success w-100 admin-only';
+        btn.innerHTML = '<i class="bi bi-pen-fill me-1"></i>Chữ ký của tôi (Đã cài)';
+    } else {
+        btn.className = 'btn btn-sm btn-outline-warning text-dark w-100 admin-only';
+        btn.innerHTML = '<i class="bi bi-pen me-1"></i>Cài chữ ký của tôi';
+    }
+}
+
+function normalizeUserSessionObj(rawUser) {
+    if (!rawUser || !rawUser.token) return null;
+    const parsed = typeof splitStaffNameAndPosition === 'function'
+        ? splitStaffNameAndPosition(rawUser.name, rawUser.position)
+        : { name: String(rawUser.name || '').trim(), position: String(rawUser.position || '').trim() };
+    return {
+        username: rawUser.username,
+        name: parsed.name,
+        position: parsed.position,
+        role: rawUser.role,
+        token: rawUser.token || '',
+        signature: normalizeUserSignatureObj(rawUser.signature)
+    };
+}
+
 function checkSession() {
     const saved = sessionStorage.getItem('user');
     if (saved) {
         try {
-            currentUser = JSON.parse(saved);
-            if (!currentUser.token) {
+            currentUser = normalizeUserSessionObj(JSON.parse(saved));
+            if (!currentUser) {
                 sessionStorage.removeItem('user');
-                currentUser = null;
                 return;
             }
             applyLoginState();
@@ -29,7 +114,11 @@ function applyLoginState() {
     if (btnLogin) btnLogin.style.display = isLoggedIn ? 'none' : 'block';
     if (btnLogout) btnLogout.style.display = isLoggedIn ? 'block' : 'none';
     if (btnChangePin) btnChangePin.style.display = isLoggedIn ? 'block' : 'none';
-    if (userDisplay) userDisplay.innerText = isLoggedIn ? currentUser.name : "Khách";
+    if (userDisplay) {
+        userDisplay.innerText = isLoggedIn
+            ? (currentUser.position ? `${currentUser.name} (${currentUser.position})` : currentUser.name)
+            : "Khách";
+    }
 
     // Toggle admin visibility via body class — CSS handles the rest
     const isAdmin = isAdminUser(currentUser);
@@ -38,6 +127,20 @@ function applyLoginState() {
     } else {
         document.body.classList.remove('is-admin');
     }
+
+    if (typeof renderTasks === 'function' && Array.isArray(globalData) && globalData.length > 0) {
+        renderTasks();
+    }
+    if (typeof renderCompliance === 'function' && Array.isArray(globalCompliance) && globalCompliance.length > 0) {
+        renderCompliance();
+    }
+    if (typeof onBriefingAuthChanged === 'function') {
+        onBriefingAuthChanged();
+    }
+    if (typeof onStaffAuthChanged === 'function') {
+        onStaffAuthChanged();
+    }
+    updateMySignatureButton();
 }
 
 function showLoginModal() {
@@ -55,12 +158,12 @@ async function performLogin(btn) {
     try {
         const res = await apiFetch('login', { username, pin });
         if (res.status === 'success') {
-            currentUser = { username: res.username, name: res.name, role: res.role, token: res.token || '' };
-            sessionStorage.setItem('user', JSON.stringify(currentUser));
+            currentUser = normalizeUserSessionObj(res);
+            persistUserSession(currentUser);
             applyLoginState();
             bootstrap.Modal.getInstance(document.getElementById('loginModal'))?.hide();
             loadTaskList();
-            showToast(`Chào mừng trở lại, ${res.name}!`, 'success');
+            showToast(`Chào mừng trở lại, ${currentUser.name}!`, 'success');
         } else {
             showToast(res.message || "Đăng nhập thất bại!", 'danger');
         }

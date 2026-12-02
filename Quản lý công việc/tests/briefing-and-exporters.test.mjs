@@ -1,0 +1,310 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
+
+const moduleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const jsDir = path.join(moduleRoot, 'src', 'js');
+
+const downloads = [];
+const xlsxWorkbooks = [];
+const apiCalls = [];
+const storageBacking = new Map();
+const localBacking = new Map();
+
+const sandbox = {
+  console,
+  Date,
+  URL: {
+    createObjectURL(blob) {
+      return `blob:mock-${downloads.length}-${blob.type || ''}`;
+    },
+    revokeObjectURL() {},
+  },
+  Blob: class MockBlob {
+    constructor(parts, opts = {}) {
+      this.content = parts.join('');
+      this.type = opts.type || '';
+    }
+  },
+  sessionStorage: {
+    getItem(k) { return storageBacking.has(k) ? storageBacking.get(k) : null; },
+    setItem(k, v) { storageBacking.set(k, String(v)); },
+    removeItem(k) { storageBacking.delete(k); },
+  },
+  localStorage: {
+    getItem(k) { return localBacking.has(k) ? localBacking.get(k) : null; },
+    setItem(k, v) { localBacking.set(k, String(v)); },
+    removeItem(k) { localBacking.delete(k); },
+  },
+  bootstrap: {
+    Modal: class MockModal {
+      show() {}
+      hide() {}
+      static getInstance() { return { hide() {} }; }
+    },
+  },
+  document: {
+    body: {
+      classList: { add() {}, remove() {} },
+      appendChild() {},
+      removeChild() {},
+    },
+    createElement(tag) {
+      if (tag === 'div') {
+        return {
+          _text: '',
+          set textContent(v) { this._text = String(v ?? ''); },
+          get innerHTML() {
+            return this._text
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;')
+              .replace(/'/g, '&#39;');
+          },
+        };
+      }
+      if (tag === 'a') {
+        return {
+          href: '',
+          download: '',
+          click() {
+            downloads.push({ href: this.href, download: this.download });
+          },
+        };
+      }
+      if (tag === 'iframe') {
+        return {
+          style: {},
+          parentNode: { removeChild() {} },
+          contentWindow: {
+            focus() {},
+            print() {},
+            document: { open() {}, write() {}, close() {} },
+          },
+        };
+      }
+      return { style: {}, classList: { add() {}, remove() {} }, setAttribute() {} };
+    },
+    getElementById() { return null; },
+    querySelector() { return null; },
+    querySelectorAll() { return []; },
+  },
+  setTimeout: (fn) => { fn(); return 0; },
+  Option: function Option(text, value) { return { text, value }; },
+  getToday() { return new Date('2026-12-02T00:00:00+07:00'); },
+  getEffectiveStatus(st) { return st; },
+  showToast() {},
+  XLSX: {
+    utils: {
+      book_new() { return { sheets: [] }; },
+      json_to_sheet(rows) { return rows; },
+      book_append_sheet(wb, ws, name) { wb.sheets.push({ name, ws }); },
+    },
+    writeFile(wb, filename) {
+      xlsxWorkbooks.push({ wb, filename });
+    },
+  },
+};
+
+vm.createContext(sandbox);
+for (const file of ['config.js', 'utils.js', 'auth.js', 'notifications.js', 'tasks.js', 'compliance.js', 'exporters.js', 'briefing.js', 'staff.js']) {
+  vm.runInContext(fs.readFileSync(path.join(jsDir, file), 'utf8'), sandbox);
+}
+
+vm.runInContext(`
+  currentUser = normalizeUserSessionObj({
+    username: 'thuong',
+    name: 'Phạm Bá Thương',
+    position: 'Dược sĩ',
+    role: 'Admin',
+    token: 'tok-1',
+    signature: null,
+  });
+  globalData = [['CV1', 'Kiểm tra kho Q4', 'Done', '', '2026-12-01', 'Ghi chú', '2026-11-20', 'Kiều Mạnh Toàn - Tổ trưởng TTB, Mạnh Toàn', "'100%", '', 'Thực hiện C.Đạo', 'Tổ kho', '3', '']];
+  globalCompliance = [['C1', '2026-12-01', 'Phạm Bá Thương', 'Khen thưởng', 'Hoàn thành xuất sắc', '']];
+`, sandbox);
+
+// 1. Test utils date parsing & progress parsing
+{
+  const d = sandbox.parseLocalDate('2026-12-02');
+  assert.equal(d.getFullYear(), 2026);
+  assert.equal(d.getMonth(), 11);
+  assert.equal(d.getDate(), 2);
+  assert.equal(sandbox.parseProgress("'100%"), 100);
+}
+
+// 2. Test notifications tracks IDs even when array length stays unchanged
+{
+  sandbox.checkComplianceNotifications([['ID-1', '2026-12-01', 'A', 'Vi phạm', 'Test', '']]);
+  // Replace ID-1 with ID-2 (same length = 1)
+  let added = 0;
+  const origAdd = sandbox.addNotification;
+  sandbox.addNotification = () => { added++; };
+  sandbox.checkComplianceNotifications([['ID-2', '2026-12-02', 'B', 'Khen thưởng', 'New', '']]);
+  sandbox.addNotification = origAdd;
+  assert.equal(added, 1, 'checkComplianceNotifications should detect replaced record IDs even if length is unchanged');
+}
+
+// 3. Test CSV formula injection defense & progress export formatting (no 100%%)
+{
+  assert.equal(sandbox.csvCell('=CMD()'), `"'=CMD()"`);
+  assert.equal(sandbox.csvCell('Normal "text"'), `"Normal ""text"""`);
+  const exported = sandbox.getTaskExportData(vm.runInContext('globalData', sandbox));
+  assert.equal(exported.rows[0][6], '100%', 'exported progress should be 100%, not 100%%');
+}
+
+// 4. Test multi-format exports (tasks, compliance, report)
+{
+  const prevDownloads = downloads.length;
+  sandbox.exportTasksSection('csv');
+  sandbox.exportTasksSection('doc');
+  sandbox.exportTasksSection('json');
+  sandbox.exportComplianceSection('csv');
+  sandbox.exportComplianceSection('doc');
+  sandbox.exportReportSection('xlsx');
+  assert.equal(downloads.length, prevDownloads + 5, 'should trigger downloads for CSV, Word, and JSON');
+  assert.equal(xlsxWorkbooks.length, 1, 'should export XLSX report workbook');
+}
+
+// 5. Test Briefing payload, duration computation, HTML rendering with XSS escape & Admin signature
+{
+  assert.equal(sandbox.computeBriefingDuration('07:30', '08:00'), '30 phút/ 1 buổi');
+
+  const payload = sandbox.createEmptyBriefingPayload('2026-12-02');
+  payload.sections.kho.outOfStock[0] = 'Paracetamol 500mg <script>alert(1)</script>';
+  payload.sections.cungUng.deliveryStatus = 'Giao thiếu/chậm';
+  payload.sections.cungUng.delayedItems = 'Cefuroxim 500mg';
+  payload.sections.duocLamSang.adrCount = '2';
+  payload.sections.thongKe.hisReconcile = 'Lệch';
+  payload.sections.nhaThuoc.invoiceStatus = 'Đầy đủ, khớp';
+  payload.sections.namS.result = 'Cần nhắc nhở';
+  payload.sections.truyenThong.postCount = '4';
+  payload.partB = 'Triển khai CV 123/SYT';
+  payload.partC = 'Đề xuất bổ sung kệ kho';
+  payload.conclusion.general = 'Thống nhất các giải pháp';
+
+  const briefing = {
+    id: 'BB-12345678',
+    meetingDate: '2026-12-02',
+    title: 'Biên bản giao ban ngày 02/12/2026',
+    chairName: 'Nguyễn Thị Hương Giang',
+    secretaryName: 'Phạm Bá Thương',
+    status: 'Signed',
+    payload,
+    adminSignature: {
+      signedBy: 'Nguyễn Thị Hương Giang',
+      signedAtDisplay: '02/12/2026 08:05:00',
+      signatureDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    },
+    driveFileUrl: 'https://drive.google.com/file/d/mock/view',
+  };
+
+  const docHtml = sandbox.buildBriefingDocumentHtml(briefing);
+  assert.equal(docHtml.includes('BIÊN BẢN HỌP GIAO BAN KHOA DƯỢC - VT - TBYT'), true);
+  assert.equal(docHtml.includes('Tổ Kho'), true);
+  assert.equal(docHtml.includes('Tổ Cung ứng và nghiệp vụ dược'), true);
+  assert.equal(docHtml.includes('Tổ Dược lâm sàng'), true);
+  assert.equal(docHtml.includes('Thống kê'), true);
+  assert.equal(docHtml.includes('Nhà thuốc bệnh viện'), true);
+  assert.equal(docHtml.includes('Thực hiện 5S'), true);
+  assert.equal(docHtml.includes('Công tác truyền thông'), true);
+  assert.equal(docHtml.includes('<script>'), false, 'HTML output must escape script tags');
+  assert.equal(docHtml.includes('data:image/png;base64,'), true, 'Signed briefing preview must embed Admin signature');
+
+  // Test exporting single briefing in all formats
+  sandbox._setBriefings = (arr) => { vm.runInContext(`globalBriefings = ${JSON.stringify(arr)}`, sandbox); };
+  sandbox._setBriefings([briefing]);
+  const beforeDl = downloads.length;
+  const beforeXlsx = xlsxWorkbooks.length;
+  sandbox.exportBriefingSingle('BB-12345678', 'doc');
+  sandbox.exportBriefingSingle('BB-12345678', 'html');
+  sandbox.exportBriefingSingle('BB-12345678', 'csv');
+  sandbox.exportBriefingSingle('BB-12345678', 'json');
+  sandbox.exportBriefingSingle('BB-12345678', 'xlsx');
+  sandbox.exportBriefingSingle('BB-12345678', 'pdf');
+  sandbox.exportBriefingsList('csv');
+  assert.equal(downloads.length, beforeDl + 5);
+  assert.equal(xlsxWorkbooks.length, beforeXlsx + 1);
+  assert.equal(xlsxWorkbooks[beforeXlsx].wb.sheets.length, 3, 'Briefing XLSX should contain 3 sheets');
+}
+
+// 6. Test staff name/position separation & deduplication ("2 Kiều Mạnh Toàn" bug)
+{
+  const parsed = sandbox.splitStaffNameAndPosition('Kiều Mạnh Toàn - Tổ trưởng TTB');
+  assert.equal(parsed.name, 'Kiều Mạnh Toàn');
+  assert.equal(parsed.position, 'Tổ trưởng TTB');
+
+  assert.equal(sandbox.normalizeStaffName('Kiều Mạnh Toàn'), 'Kiều Mạnh Toàn');
+  assert.equal(sandbox.normalizeStaffName('Kiều Mạnh Toàn - Tổ trưởng TTB'), 'Kiều Mạnh Toàn');
+  assert.equal(sandbox.normalizeStaffName('Mạnh Toàn'), 'Kiều Mạnh Toàn');
+  assert.equal(sandbox.normalizeStaffName('Đỗ Thị Nhật Lệ - Tổ trưởng Tổ kho'), 'Đỗ Thị Nhật Lệ');
+  assert.equal(sandbox.normalizeStaffName('Nguyễn Duy Tiến - Tổ trưởng 5S'), 'Nguyễn Duy Tiến');
+  assert.equal(sandbox.getStaffPosition('Kiều Mạnh Toàn'), 'Tổ trưởng TTB');
+  assert.equal(sandbox.getStaffPosition('Nguyễn Thị Hương Giang'), 'Trưởng Khoa');
+
+  const uniqueAssignees = Array.from(new Set(sandbox.getTaskAssignees(
+    ['CV1', 'Task', 'Doing', '', '', '', '', 'Kiều Mạnh Toàn, Kiều Mạnh Toàn - Tổ trưởng TTB, Mạnh Toàn']
+  )));
+  assert.deepEqual(uniqueAssignees, ['Kiều Mạnh Toàn'], 'Duplicate name variants must collapse to single canonical name');
+
+  sandbox.syncStaffDirectory([
+    { name: 'Nguyễn Văn Mới - Thủ kho', position: '', role: 'User' },
+    { name: 'Kiều Mạnh Toàn', position: 'Tổ trưởng TTB', role: 'User' },
+  ]);
+  assert.equal(sandbox.getStaffPosition('Nguyễn Văn Mới'), 'Thủ kho');
+}
+
+// 7. Test Staff management export & pre-saved Admin 1-click signature workflow
+{
+  vm.runInContext(`globalStaffUsers = [
+    { username: 'giang.nth', name: 'Nguyễn Thị Hương Giang', position: 'Trưởng Khoa', role: 'Admin', email: 'giang@example.com', hasSignature: true },
+    { username: 'toan', name: 'Kiều Mạnh Toàn', position: 'Tổ trưởng TTB', role: 'User', email: 'toan@example.com' }
+  ]`, sandbox);
+  const beforeDl = downloads.length;
+  sandbox.exportStaffSection('csv');
+  sandbox.exportStaffSection('doc');
+  assert.equal(downloads.length, beforeDl + 2);
+
+  // Without saved signature, signing modal falls back to 'upload' mode
+  vm.runInContext(`
+    globalBriefings = [{ id: 'BB-DRAFT', meetingDate: '2026-12-02', title: 'Giao ban nháp', status: 'Draft', payload: createEmptyBriefingPayload('2026-12-02') }];
+    currentUser = normalizeUserSessionObj({ username: 'giang.nth', name: 'Nguyễn Thị Hương Giang', role: 'Admin', token: 'tok-2', signature: null });
+    openBriefingSignModal('BB-DRAFT');
+  `, sandbox);
+  assert.equal(vm.runInContext('signatureCanvasState.mode', sandbox), 'upload');
+
+  // With pre-saved signature on Admin account, signing modal defaults to 1-click 'saved' mode
+  const mockSigUrl = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  vm.runInContext(`
+    currentUser = normalizeUserSessionObj({
+      username: 'giang.nth',
+      name: 'Nguyễn Thị Hương Giang - Trưởng Khoa',
+      role: 'Admin',
+      token: 'tok-2',
+      signature: { fileId: 'drv-1', fileUrl: 'https://drive.google.com/file/d/drv-1/view', updatedAt: '2026-12-02', dataUrl: '${mockSigUrl}' }
+    });
+    persistUserSession(currentUser);
+    openBriefingSignModal('BB-DRAFT');
+  `, sandbox);
+  assert.equal(sandbox.hasSavedAdminSignature(), true);
+  assert.equal(sandbox.getSavedAdminSignatureDataUrl(), mockSigUrl);
+  assert.equal(vm.runInContext('currentUser.position', sandbox), 'Trưởng Khoa');
+  assert.equal(vm.runInContext('signatureCanvasState.mode', sandbox), 'saved');
+  assert.equal(JSON.parse(storageBacking.get('user')).signature.fileId, 'drv-1');
+
+  // Verify 1-click submitBriefingSignature sends useSavedSignature: true
+  sandbox.apiFetch = async (action, body) => {
+    apiCalls.push({ action, body });
+    return { status: 'success', data: [], briefing: { id: 'BB-DRAFT', status: 'Signed', payload: sandbox.createEmptyBriefingPayload('2026-12-02') } };
+  };
+  await sandbox.submitBriefingSignature();
+  const signCall = apiCalls.find(c => c.action === 'sign_briefing');
+  assert.ok(signCall, 'submitBriefingSignature should invoke sign_briefing');
+  assert.equal(signCall.body.useSavedSignature, true);
+  assert.equal(signCall.body.signatureDataUrl, mockSigUrl);
+}
+
+console.log('quan-ly-cong-viec briefing and exporter tests passed');

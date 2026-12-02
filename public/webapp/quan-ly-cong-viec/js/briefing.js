@@ -1,0 +1,2105 @@
+/* ═══════════════════════════════════════════
+   Briefing — Biên bản Họp Giao ban Khoa Dược - VT - TBYT
+   ═══════════════════════════════════════════ */
+
+let globalBriefings = [];
+let currentBriefingDraft = null;
+let signatureCanvasState = {
+    canvas: null,
+    ctx: null,
+    drawing: false,
+    hasStroke: false,
+    bound: false,
+    signingId: null,
+    mode: 'saved',
+    uploadedDataUrl: '',
+    rawUploadImage: null,
+};
+
+let mySignatureModalState = {
+    draftDataUrl: '',
+    rawImage: null,
+    returnToSignId: null,
+};
+
+function createEmptyBriefingPayload(dateStr = '') {
+    const todayIso = dateStr || (typeof toDateInputValue === 'function' ? toDateInputValue(new Date()) : new Date().toISOString().slice(0, 10));
+    const userFullName = typeof currentUser !== 'undefined' && currentUser?.name ? currentUser.name : '';
+    const userPosition = typeof currentUser !== 'undefined' && currentUser?.position
+        ? currentUser.position
+        : (typeof getStaffPosition === 'function' && userFullName ? getStaffPosition(userFullName) : 'Dược sĩ');
+    const chairDefault = 'Nguyễn Thị Hương Giang';
+    const chairPosition = (typeof getStaffPosition === 'function' ? getStaffPosition(chairDefault) : '') || 'Trưởng Khoa';
+    const totalStaff = typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF) ? ALL_STAFF.length : 18;
+
+    return {
+        admin: {
+            chairName: chairDefault,
+            chairTitle: chairPosition,
+            secretaryName: userFullName,
+            secretaryTitle: userPosition || 'Dược sĩ',
+            attendedCount: String(totalStaff),
+            totalCount: String(totalStaff),
+            absentInfo: 'Không',
+            absentReason: '',
+            invitedGuests: '',
+            meetingDate: todayIso,
+            location: 'Phòng giao ban Khoa Dược',
+            startTime: '07:30',
+            endTime: '08:00',
+            durationText: '30 phút/ 1 buổi',
+        },
+        sections: {
+            kho: {
+                reporter: '',
+                outOfStock: ['', '', '', ''],
+                nearExpiry: ['', '', '', ''],
+                other: '',
+                issues: '',
+                solution: '',
+            },
+            cungUng: {
+                reporter: '',
+                deliveryStatus: 'Đầy đủ, đúng hạn',
+                delayedItems: '',
+                shortageItems: '',
+                replacementPlan: '',
+                issues: '',
+                solution: '',
+            },
+            duocLamSang: {
+                reporter: '',
+                sampleTotal: '',
+                sampleOutpatient: '',
+                sampleInpatient: '',
+                topDoctor: '',
+                topDepartment: '',
+                adrCount: '',
+                adrNationalCount: '',
+                roundTotal: '',
+                roundIntervened: '',
+                roundAgreed: '',
+                interventionContent: '',
+                consultCount: '',
+                bulletinCount: '',
+                bulletinContent: '',
+                other: '',
+                issues: '',
+                solution: '',
+            },
+            thongKe: {
+                reporter: '',
+                reportTiming: 'Đúng hạn',
+                hisReconcile: 'Khớp',
+                hisNote: '',
+                catalogUpdate: '',
+                inventoryNote: '',
+                issues: '',
+                solution: '',
+            },
+            nhaThuoc: {
+                reporter: '',
+                customerFeedback: 'Không có góp ý',
+                feedbackDetail: '',
+                urgentItems: '',
+                nearExpiryItems: '',
+                invoiceStatus: 'Đầy đủ, khớp',
+                invoiceNote: '',
+                issues: '',
+                solution: '',
+            },
+            namS: {
+                reporter: '',
+                result: 'Đạt',
+                remindTarget: '',
+                issues: '',
+                solution: '',
+            },
+            truyenThong: {
+                reporter: '',
+                postCount: '',
+                topics: '',
+                scheduleStatus: 'Đúng tiến độ',
+                delayReason: '',
+                nextPlan: '',
+                issues: '',
+                solution: '',
+            },
+        },
+        partB: '',
+        partC: '',
+        conclusion: {
+            general: '',
+            rewards: '',
+            violations: '',
+        },
+    };
+}
+
+function mergeBriefingPayload(rawPayload, dateStr = '') {
+    const base = createEmptyBriefingPayload(dateStr);
+    const p = rawPayload && typeof rawPayload === 'object' ? rawPayload : {};
+    const sec = p.sections || {};
+
+    return {
+        admin: { ...base.admin, ...(p.admin || {}) },
+        sections: {
+            kho: {
+                ...base.sections.kho,
+                ...(sec.kho || {}),
+                outOfStock: normalizeListSize(sec.kho?.outOfStock, 4),
+                nearExpiry: normalizeListSize(sec.kho?.nearExpiry, 4),
+            },
+            cungUng: { ...base.sections.cungUng, ...(sec.cungUng || {}) },
+            duocLamSang: { ...base.sections.duocLamSang, ...(sec.duocLamSang || {}) },
+            thongKe: { ...base.sections.thongKe, ...(sec.thongKe || {}) },
+            nhaThuoc: { ...base.sections.nhaThuoc, ...(sec.nhaThuoc || {}) },
+            namS: { ...base.sections.namS, ...(sec.namS || {}) },
+            truyenThong: { ...base.sections.truyenThong, ...(sec.truyenThong || {}) },
+        },
+        partB: p.partB || '',
+        partC: p.partC || '',
+        conclusion: { ...base.conclusion, ...(p.conclusion || {}) },
+    };
+}
+
+function normalizeListSize(arr, minLen) {
+    const list = Array.isArray(arr) ? arr.map(v => String(v ?? '')) : [];
+    while (list.length < minLen) list.push('');
+    return list;
+}
+
+function computeBriefingDuration(startTime, endTime) {
+    const m1 = String(startTime || '').match(/^(\d{1,2}):(\d{2})$/);
+    const m2 = String(endTime || '').match(/^(\d{1,2}):(\d{2})$/);
+    if (!m1 || !m2) return '';
+    const mins1 = Number(m1[1]) * 60 + Number(m1[2]);
+    const mins2 = Number(m2[1]) * 60 + Number(m2[2]);
+    const diff = mins2 - mins1;
+    return diff > 0 ? `${diff} phút/ 1 buổi` : '';
+}
+
+function escB(value) {
+    if (typeof escapeHtml === 'function') return escapeHtml(value);
+    return String(value ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function escBAttr(value) {
+    if (typeof escapeAttr === 'function') return escapeAttr(value);
+    return escB(value);
+}
+
+function jsBArg(value) {
+    if (typeof jsArg === 'function') return jsArg(value);
+    return escBAttr(JSON.stringify(String(value ?? '')));
+}
+
+function formatBriefingDateVN(isoDate) {
+    if (!isoDate) return '………/………/20……';
+    const parts = String(isoDate).trim().slice(0, 10).split('-');
+    if (parts.length === 3) return `${parts[2]}/${parts[1]}/${parts[0]}`;
+    return String(isoDate);
+}
+
+function onBriefingAuthChanged() {
+    const pane = document.getElementById('pills-briefing');
+    if (pane && !pane.classList.contains('d-none')) {
+        loadBriefings();
+    } else {
+        renderBriefings();
+    }
+}
+
+async function loadBriefings(silent = false) {
+    const authGate = document.getElementById('briefingAuthGate');
+    const mainArea = document.getElementById('briefingMainArea');
+
+    if (typeof currentUser === 'undefined' || !currentUser || !currentUser.token) {
+        if (authGate) authGate.classList.remove('d-none');
+        if (mainArea) mainArea.classList.add('d-none');
+        globalBriefings = [];
+        return;
+    }
+
+    if (authGate) authGate.classList.add('d-none');
+    if (mainArea) mainArea.classList.remove('d-none');
+
+    try {
+        const res = await apiFetch('read_briefings', getAuthPayload());
+        if (res?.message === 'Action not found') {
+            if (!silent) {
+                showToast('Backend Apps Script chưa cập nhật chức năng Biên bản giao ban. Hãy dán gas/GAS_Code.gs mới và Deploy lại Web App.', 'warning');
+            }
+            globalBriefings = [];
+            renderBriefings();
+            return;
+        }
+        if (res.status === 'error') {
+            throw new Error(res.message || 'Không thể tải danh sách biên bản');
+        }
+        globalBriefings = Array.isArray(res.data) ? res.data : [];
+        renderBriefings();
+    } catch (err) {
+        if (!silent) showToast('Lỗi tải biên bản giao ban: ' + err.message, 'danger');
+    }
+}
+
+function getFilteredBriefings() {
+    const search = (document.getElementById('briefingSearchInput')?.value || '').trim().toLowerCase();
+    const month = document.getElementById('briefingFilterMonth')?.value || '';
+    const status = document.getElementById('briefingFilterStatus')?.value || '';
+
+    return (globalBriefings || []).filter(item => {
+        if (status && String(item.status) !== status) return false;
+        if (month && !String(item.meetingDate || '').startsWith(month)) return false;
+        if (search) {
+            const hay = [item.id, item.title, item.chairName, item.secretaryName, item.meetingDate].join(' ').toLowerCase();
+            if (!hay.includes(search)) return false;
+        }
+        return true;
+    });
+}
+
+function getBriefingStatusBadge(status) {
+    if (status === 'Signed') {
+        return '<span class="status-badge bg-signed"><i class="bi bi-patch-check-fill"></i>Đã ký & lưu Drive</span>';
+    }
+    if (status === 'PendingSign') {
+        return '<span class="status-badge bg-pending-sign"><i class="bi bi-pen"></i>Chờ Admin ký</span>';
+    }
+    return '<span class="status-badge bg-draft"><i class="bi bi-file-earmark"></i>Bản nháp</span>';
+}
+
+function renderBriefings() {
+    const totalEl = document.getElementById('briefingStatTotal');
+    const signedEl = document.getElementById('briefingStatSigned');
+    const pendingEl = document.getElementById('briefingStatPending');
+    const draftEl = document.getElementById('briefingStatDraft');
+
+    const total = globalBriefings.length;
+    const signed = globalBriefings.filter(b => b.status === 'Signed').length;
+    const pending = globalBriefings.filter(b => b.status === 'PendingSign').length;
+    const draft = globalBriefings.filter(b => b.status === 'Draft').length;
+
+    if (typeof animateCounter === 'function') {
+        animateCounter(totalEl, total);
+        animateCounter(signedEl, signed);
+        animateCounter(pendingEl, pending);
+        animateCounter(draftEl, draft);
+    }
+
+    const tbody = document.getElementById('briefingBody');
+    if (!tbody) return;
+
+    const list = getFilteredBriefings();
+    if (list.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="text-center text-muted py-5">
+            <i class="bi bi-journal-text fs-1 d-block mb-2 opacity-25"></i>Chưa có biên bản giao ban nào</td></tr>`;
+        return;
+    }
+
+    const canAdmin = typeof isAdminUser === 'function' && isAdminUser(currentUser);
+
+    tbody.innerHTML = list.map((b, idx) => {
+        const safeDriveUrl = typeof safeExternalUrl === 'function' ? safeExternalUrl(b.driveFileUrl) : '';
+        const driveCell = safeDriveUrl
+            ? `<a href="${escBAttr(safeDriveUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success rounded-pill px-2 py-1" onclick="event.stopPropagation()">
+                <i class="bi bi-google me-1"></i>Mở Drive
+               </a>`
+            : '<span class="text-muted small">—</span>';
+
+        const editBtn = b.status !== 'Signed'
+            ? `<button type="button" class="btn btn-sm btn-outline-primary" title="Sửa biên bản" onclick="event.stopPropagation();openBriefingEditor(${jsBArg(b.id)})">
+                <i class="bi bi-pencil-square"></i>
+               </button>`
+            : '';
+
+        const signBtn = (canAdmin && b.status !== 'Signed')
+            ? `<button type="button" class="btn btn-sm btn-success" title="Admin ký online" onclick="event.stopPropagation();openBriefingSignModal(${jsBArg(b.id)})">
+                <i class="bi bi-pen-fill me-1"></i>Ký
+               </button>`
+            : '';
+
+        const cloneBtn = `<button type="button" class="btn btn-sm btn-outline-secondary" title="Nhân bản kỳ mới" onclick="event.stopPropagation();cloneBriefing(${jsBArg(b.id)})">
+            <i class="bi bi-copy"></i>
+        </button>`;
+
+        const deleteBtn = canAdmin
+            ? `<button type="button" class="btn btn-sm btn-outline-danger" title="Xóa biên bản" onclick="event.stopPropagation();deleteBriefing(${jsBArg(b.id)})">
+                <i class="bi bi-trash3"></i>
+               </button>`
+            : '';
+
+        const exportDropdown = `
+            <div class="dropdown d-inline-block" onclick="event.stopPropagation()">
+                <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" title="Xuất nhiều định dạng">
+                    <i class="bi bi-download"></i>
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(b.id)},'pdf')"><i class="bi bi-filetype-pdf text-danger"></i>PDF / In A4</button></li>
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(b.id)},'doc')"><i class="bi bi-file-earmark-word text-primary"></i>Word (.doc)</button></li>
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(b.id)},'xlsx')"><i class="bi bi-file-earmark-excel text-success"></i>Excel (.xlsx)</button></li>
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(b.id)},'csv')"><i class="bi bi-filetype-csv text-info"></i>CSV (.csv)</button></li>
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(b.id)},'html')"><i class="bi bi-filetype-html text-warning"></i>HTML độc lập</button></li>
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(b.id)},'json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
+                </ul>
+            </div>`;
+
+        return `<tr class="fade-in cursor-pointer" style="animation-delay:${idx * 25}ms" onclick="openBriefingPreview(${jsBArg(b.id)})">
+            <td class="fw-bold text-center" style="color:var(--text-light)">${idx + 1}</td>
+            <td><span class="date-badge date-week">${escB(formatBriefingDateVN(b.meetingDate))}</span></td>
+            <td>
+                <div class="fw-bold" style="font-size:0.86rem">${escB(b.title)}</div>
+                <div class="text-muted" style="font-size:0.72rem">Mã: ${escB(b.id)}</div>
+            </td>
+            <td class="small">
+                <div><b>Chủ trì:</b> ${escB(b.chairName || '—')}</div>
+                <div class="text-muted"><b>Thư ký:</b> ${escB(b.secretaryName || '—')}</div>
+            </td>
+            <td>${getBriefingStatusBadge(b.status)}</td>
+            <td class="text-center">${driveCell}</td>
+            <td class="text-end">
+                <div class="d-inline-flex align-items-center gap-1 flex-wrap justify-content-end">
+                    <button type="button" class="btn btn-sm btn-outline-info" title="Xem biên bản" onclick="event.stopPropagation();openBriefingPreview(${jsBArg(b.id)})">
+                        <i class="bi bi-eye"></i>
+                    </button>
+                    ${editBtn}
+                    ${signBtn}
+                    ${exportDropdown}
+                    ${cloneBtn}
+                    ${deleteBtn}
+                </div>
+            </td>
+        </tr>`;
+    }).join('');
+}
+
+function buildBriefingDocumentHtml(briefing) {
+    const p = mergeBriefingPayload(briefing?.payload, briefing?.meetingDate);
+    const adm = p.admin;
+    const sec = p.sections;
+
+    const chk = (val, expected) => (String(val || '') === expected ? '&#9745;' : '&#9744;');
+    const nl2br = (val) => escB(val || '').replace(/\n/g, '<br>');
+    const fmtList = (arr) => {
+        const items = (Array.isArray(arr) ? arr : []).map(v => String(v || '').trim()).filter(Boolean);
+        if (items.length === 0) return '<span style="color:#64748b"><i>Không có</i></span>';
+        return items.map((v, i) => `${i + 1}. ${escB(v)}`).join('<br>');
+    };
+
+    const row = (tt, contentHtml, issues, solution) => `
+        <tr>
+            <td style="text-align:center;font-weight:700;width:38px">${escB(tt)}</td>
+            <td style="width:52%">${contentHtml}</td>
+            <td style="width:22%">${nl2br(issues) || '<span style="color:#94a3b8">—</span>'}</td>
+            <td style="width:22%">${nl2br(solution) || '<span style="color:#94a3b8">—</span>'}</td>
+        </tr>`;
+
+    const kho = sec.kho;
+    const cu = sec.cungUng;
+    const dls = sec.duocLamSang;
+    const tk = sec.thongKe;
+    const nt = sec.nhaThuoc;
+    const f5s = sec.namS;
+    const tt = sec.truyenThong;
+
+    const sigMeta = briefing?.adminSignature || null;
+    let sigVisualHtml = '<div style="height:68px"></div>';
+    if (sigMeta) {
+        const inlineImg = sigMeta.signatureDataUrl && /^data:image\/(png|jpeg|jpg);base64,/i.test(sigMeta.signatureDataUrl)
+            ? sigMeta.signatureDataUrl
+            : '';
+        const sigLink = typeof safeExternalUrl === 'function' ? safeExternalUrl(sigMeta.signatureFileUrl) : '';
+        if (inlineImg) {
+            sigVisualHtml = `<img class="sig-img" src="${escBAttr(inlineImg)}" alt="Chữ ký Chủ trì"/>`;
+        } else if (sigLink) {
+            sigVisualHtml = `<div style="margin:12px 0;font-size:9.5pt;color:#059669"><b>[Đã ký điện tử]</b> <a href="${escBAttr(sigLink)}" target="_blank" rel="noopener noreferrer">Xem chữ ký</a></div>`;
+        }
+        sigVisualHtml += `<div style="font-size:8.5pt;color:#059669;margin-bottom:4px"><i>Đã ký lúc: ${escB(sigMeta.signedAtDisplay || formatBriefingDateVN(sigMeta.signedAt))}</i></div>`;
+    } else {
+        sigVisualHtml = '<div style="height:62px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-style:italic;font-size:9pt">(Chưa ký online)</div>';
+    }
+
+    const durationDisplay = computeBriefingDuration(adm.startTime, adm.endTime) || adm.durationText || '28 - 30 phút/ 1 buổi';
+
+    return `
+        <table class="doc-noborder">
+            <tr>
+                <td style="width:50%;text-align:center">
+                    <b>TRUNG TÂM Y TẾ KHU VỰC THANH BA</b><br>
+                    <b><u>KHOA DƯỢC - VT - TBYT</u></b>
+                </td>
+                <td style="width:50%;text-align:center">
+                    <b>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br>
+                    <b><u>Độc lập - Tự do - Hạnh phúc</u></b>
+                </td>
+            </tr>
+        </table>
+        <h2 style="text-align:center;font-size:13.5pt;margin:10px 0 12px;font-weight:800">BIÊN BẢN HỌP GIAO BAN KHOA DƯỢC - VT - TBYT</h2>
+
+        <table>
+            <tr class="doc-sec-hdr">
+                <td colspan="2"><b>PHẦN I. HÀNH CHÍNH</b></td>
+                <td style="text-align:right"><i>Thời gian thực hiện: 1 phút</i></td>
+            </tr>
+            <tr>
+                <td style="width:45%">
+                    - Chủ trì cuộc họp: <b>${escB(adm.chairName)}</b><br>
+                    Chức vụ: ${escB(adm.chairTitle)}<br>
+                    - Thư ký: <b>${escB(adm.secretaryName)}</b><br>
+                    Chức vụ: ${escB(adm.secretaryTitle)}
+                </td>
+                <td style="width:27%">- Tham dự: <b>${escB(adm.attendedCount)}/${escB(adm.totalCount)}</b></td>
+                <td style="width:28%">- Vắng: ${escB(adm.absentInfo || 'Không')}<br>- Lý do: ${escB(adm.absentReason || '—')}</td>
+            </tr>
+            <tr>
+                <td colspan="3">Thành phần mời tham dự khác (nếu có): ${escB(adm.invitedGuests || 'Không')}</td>
+            </tr>
+            <tr>
+                <td>Thời gian họp: Ngày <b>${escB(formatBriefingDateVN(adm.meetingDate || briefing?.meetingDate))}</b></td>
+                <td colspan="2">Địa điểm họp: ${escB(adm.location || 'Phòng giao ban Khoa Dược')}</td>
+            </tr>
+            <tr>
+                <td>Bắt đầu: <b>${escB(adm.startTime || '……')}</b></td>
+                <td>Kết thúc: <b>${escB(adm.endTime || '……')}</b></td>
+                <td>Tổng thời gian giao ban: <b>${escB(durationDisplay)}</b></td>
+            </tr>
+        </table>
+
+        <table>
+            <tr class="doc-sec-hdr">
+                <td colspan="4"><b>PHẦN II. NỘI DUNG BÁO CÁO — A. CÔNG TÁC BÁO CÁO THƯỜNG QUY</b></td>
+            </tr>
+            <tr>
+                <th>TT</th>
+                <th>Nội dung báo cáo / số liệu</th>
+                <th>Vấn đề tồn tại / Lý do</th>
+                <th>Giải pháp / Chỉ đạo của Chủ trì</th>
+            </tr>
+
+            <tr class="doc-dept-row">
+                <td style="text-align:center">1</td>
+                <td colspan="3">Tổ Kho (Người báo cáo: ${escB(kho.reporter || '……………')}) — Thời gian báo cáo: 4 phút</td>
+            </tr>
+            ${row('', `
+                <b>- Tình hình Nhập – Xuất – Tồn:</b><br>
+                <b>+ Thuốc hết/sắp hết/dự trù nhưng chưa có hàng:</b><br>${fmtList(kho.outOfStock)}<br><br>
+                <b>+ Thuốc/VT cận hạn, hết hạn/ít sử dụng:</b><br>${fmtList(kho.nearExpiry)}
+                ${kho.other ? `<br><br><b>Vấn đề khác của kho:</b> ${nl2br(kho.other)}` : ''}
+            `, kho.issues, kho.solution)}
+
+            <tr class="doc-dept-row">
+                <td style="text-align:center">2</td>
+                <td colspan="3">Tổ Cung ứng và nghiệp vụ dược (Người báo cáo: ${escB(cu.reporter || '……………')}) — Thời gian báo cáo: 3 phút</td>
+            </tr>
+            ${row('', `
+                <b>1. Tiến độ mua sắm, đấu thầu & Hợp đồng:</b><br>
+                - Tình hình gọi hàng & giao hàng của NCC: ${chk(cu.deliveryStatus, 'Đầy đủ, đúng hạn')} Đầy đủ, đúng hạn &nbsp; ${chk(cu.deliveryStatus, 'Giao thiếu/chậm')} Giao thiếu/chậm
+                ${cu.delayedItems ? `<br>(Mặt hàng: ${escB(cu.delayedItems)})` : ''}<br><br>
+                <b>2. Thuốc/VTYT thiếu, nguy cơ thiếu & Phương án thay thế:</b><br>
+                - Mặt hàng hết hàng / Đứt gãy nguồn cung: ${escB(cu.shortageItems || 'Không')}<br>
+                - Phương án thay thế, mua sắm bổ sung / điều phối: ${escB(cu.replacementPlan || 'Không')}
+            `, cu.issues, cu.solution)}
+
+            <tr class="doc-dept-row">
+                <td style="text-align:center">3</td>
+                <td colspan="3">Tổ Dược lâm sàng (Người báo cáo: ${escB(dls.reporter || '……………')}) — Thời gian báo cáo: 5 phút</td>
+            </tr>
+            ${row('', `
+                <b>1. Rà soát đơn/y lệnh:</b> Tổng cỡ mẫu: <b>${escB(dls.sampleTotal || '0')}</b> (Ngoại trú: ${escB(dls.sampleOutpatient || '0')} | Nội trú: ${escB(dls.sampleInpatient || '0')})<br>
+                - Bác sĩ vi phạm nhiều nhất: ${escB(dls.topDoctor || 'Không')} | Khoa: ${escB(dls.topDepartment || 'Không')}<br>
+                <b>2. Theo dõi ADR, Tương tác thuốc & Sai sót:</b> Báo cáo ADR trong kỳ: <b>${escB(dls.adrCount || '0')}</b> ca (Đã gửi báo cáo quốc gia: <b>${escB(dls.adrNationalCount || '0')}</b> ca)<br>
+                <b>- Đi buồng lâm sàng:</b> Tổng số: ${escB(dls.roundTotal || '0')} ca | Số ca can thiệp: ${escB(dls.roundIntervened || '0')} ca | BS đồng thuận: ${escB(dls.roundAgreed || '0')} ca<br>
+                Nội dung can thiệp chính: ${nl2br(dls.interventionContent || '—')}<br>
+                Hội chẩn chuyên môn & đi buồng cùng khoa LS: ${escB(dls.consultCount || '0')} lượt/tháng<br>
+                <b>- Công tác thông tin thuốc:</b> Bản tin DLS / Cảnh báo đã phát hành: ${escB(dls.bulletinCount || '0')} bản (Nội dung: ${escB(dls.bulletinContent || '—')})
+                ${dls.other ? `<br><b>- Công tác thường quy khác:</b> ${nl2br(dls.other)}` : ''}
+            `, dls.issues, dls.solution)}
+
+            <tr class="doc-dept-row">
+                <td style="text-align:center">4</td>
+                <td colspan="3">Thống kê (Người báo cáo: ${escB(tk.reporter || '……………')}) — Thời gian báo cáo: 2 phút</td>
+            </tr>
+            ${row('', `
+                - Tiến độ nộp báo cáo định kỳ: ${chk(tk.reportTiming, 'Đúng hạn')} Đúng hạn &nbsp; ${chk(tk.reportTiming, 'Chậm')} Chậm<br>
+                - Đối chiếu dữ liệu HIS (Khoa Dược – Kho – TCKT / BHYT): ${chk(tk.hisReconcile, 'Khớp')} Khớp &nbsp; ${chk(tk.hisReconcile, 'Lệch')} Lệch
+                ${tk.hisNote ? ` (${escB(tk.hisNote)})` : ''}<br>
+                - Cập nhật danh mục thuốc/VTYT, giá thầu, ánh xạ mã BHYT: ${escB(tk.catalogUpdate || '—')}<br>
+                - Kiểm kê, kiểm nhập phát sinh: ${escB(tk.inventoryNote || 'Không')}
+            `, tk.issues, tk.solution)}
+
+            <tr class="doc-dept-row">
+                <td style="text-align:center">5</td>
+                <td colspan="3">Nhà thuốc bệnh viện (Người báo cáo: ${escB(nt.reporter || '……………')}) — Thời gian báo cáo: 1 phút</td>
+            </tr>
+            ${row('', `
+                <b>1. Hoạt động bán lẻ & Phục vụ người bệnh:</b> ${chk(nt.customerFeedback, 'Không có góp ý')} Không có góp ý &nbsp; ${chk(nt.customerFeedback, 'Có góp ý')} Có góp ý
+                ${nt.feedbackDetail ? ` (${escB(nt.feedbackDetail)})` : ''}<br>
+                - Mặt hàng hết, sắp hết cần bổ sung gấp: ${escB(nt.urgentItems || 'Không')}<br>
+                - Mặt hàng cận hạn (&lt; 6 tháng) cần đẩy mạnh tư vấn/luân chuyển: ${escB(nt.nearExpiryItems || 'Không')}<br>
+                - Cập nhật hóa đơn điện tử & kiểm kê tiền – hàng/báo cáo tháng: ${chk(nt.invoiceStatus, 'Đầy đủ, khớp')} Đầy đủ, khớp &nbsp; ${chk(nt.invoiceStatus, 'Vướng mắc')} Vướng mắc
+                ${nt.invoiceNote ? ` (${escB(nt.invoiceNote)})` : ''}
+            `, nt.issues, nt.solution)}
+
+            <tr class="doc-dept-row">
+                <td style="text-align:center">6</td>
+                <td colspan="3">Thực hiện 5S (Người báo cáo: ${escB(f5s.reporter || '……………')}) — Thời gian báo cáo: 1 phút</td>
+            </tr>
+            ${row('', `
+                - Kết quả kiểm tra 5S chung: ${chk(f5s.result, 'Đạt')} Đạt &nbsp; ${chk(f5s.result, 'Cần nhắc nhở')} Cần nhắc nhở
+                ${f5s.remindTarget ? ` (Khu vực/DS: ${escB(f5s.remindTarget)})` : ''}
+            `, f5s.issues, f5s.solution)}
+
+            <tr class="doc-dept-row">
+                <td style="text-align:center">7</td>
+                <td colspan="3">Công tác truyền thông (Người báo cáo: ${escB(tt.reporter || '……………')}) — Thời gian báo cáo: 1 phút</td>
+            </tr>
+            ${row('', `
+                - Số bài truyền thông đã đăng (Facebook/Website): <b>${escB(tt.postCount || '0')}</b> bài (Chủ đề: ${escB(tt.topics || '—')})<br>
+                - Tiến độ theo lịch phân công: ${chk(tt.scheduleStatus, 'Đúng tiến độ')} Đúng tiến độ &nbsp; ${chk(tt.scheduleStatus, 'Chậm/Chưa đăng')} Chậm/Chưa đăng
+                ${tt.delayReason ? ` (Lý do: ${escB(tt.delayReason)})` : ''}<br>
+                - Kế hoạch bài đăng kỳ tới / Đề xuất chuyên môn: ${nl2br(tt.nextPlan || '—')}
+            `, tt.issues, tt.solution)}
+        </table>
+
+        <table>
+            <tr class="doc-sec-hdr">
+                <td><b>B. TRIỂN KHAI CHỈ THỊ, NGHỊ QUYẾT CẤP TRÊN</b></td>
+                <td style="width:90px;text-align:right"><i>5 phút</i></td>
+            </tr>
+            <tr><td colspan="2">${nl2br(p.partB) || '<i>Không có</i>'}</td></tr>
+            <tr class="doc-sec-hdr">
+                <td><b>C. Ý KIẾN ĐỀ XUẤT CÁC DƯỢC SĨ</b></td>
+                <td style="text-align:right"><i>3 phút</i></td>
+            </tr>
+            <tr><td colspan="2">${nl2br(p.partC) || '<i>Không có</i>'}</td></tr>
+            <tr class="doc-sec-hdr">
+                <td><b>PHẦN III. KẾT LUẬN</b></td>
+                <td style="text-align:right"><i>3 phút</i></td>
+            </tr>
+            <tr><td colspan="2"><b>1. KẾT LUẬN CHUNG:</b><br>${nl2br(p.conclusion.general) || '<i>Chưa có nội dung</i>'}</td></tr>
+            <tr><td colspan="2"><b>2. KHEN THƯỞNG:</b><br>${nl2br(p.conclusion.rewards) || '<i>Không có</i>'}</td></tr>
+            <tr><td colspan="2"><b>3. VI PHẠM:</b><br>${nl2br(p.conclusion.violations) || '<i>Không có</i>'}</td></tr>
+        </table>
+
+        <table class="doc-noborder" style="margin-top:16px">
+            <tr>
+                <td style="width:50%;text-align:center">
+                    <b>Thư ký</b><br><i>(Ký, ghi rõ họ tên)</i>
+                    <div style="height:68px"></div>
+                    <b>${escB(adm.secretaryName || briefing?.secretaryName || '')}</b>
+                </td>
+                <td style="width:50%;text-align:center">
+                    <b>Chủ trì</b><br><i>(Chủ trì ký xác nhận)</i>
+                    ${sigVisualHtml}
+                    <b>${escB(sigMeta?.signedBy || adm.chairName || briefing?.chairName || 'Nguyễn Thị Hương Giang')}</b>
+                </td>
+            </tr>
+        </table>
+    `;
+}
+
+function renderStaffSelectOptions(selectedVal) {
+    const list = typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF) ? ALL_STAFF : [];
+    const cleanSelected = typeof splitStaffNameAndPosition === 'function'
+        ? splitStaffNameAndPosition(selectedVal).name
+        : String(selectedVal || '').trim();
+    const options = ['<option value="">-- Chọn nhân sự --</option>'];
+    const hasSelected = cleanSelected && list.includes(cleanSelected);
+    if (cleanSelected && !hasSelected) {
+        options.push(`<option value="${escBAttr(cleanSelected)}" selected>${escB(cleanSelected)}</option>`);
+    }
+    [...list].sort((a, b) => a.localeCompare(b, 'vi')).forEach(name => {
+        const pos = typeof getStaffPosition === 'function' ? getStaffPosition(name) : '';
+        const label = pos ? `${name} (${pos})` : name;
+        options.push(`<option value="${escBAttr(name)}" ${cleanSelected === name ? 'selected' : ''}>${escB(label)}</option>`);
+    });
+    return options.join('');
+}
+
+function renderDynamicLinesHtml(groupKey, fieldKey, list) {
+    const arr = normalizeListSize(list, 4);
+    return arr.map((val, idx) => `
+        <div class="briefing-dynamic-row" data-list-row>
+            <span class="badge bg-light text-dark border" style="min-width:26px">${idx + 1}</span>
+            <input type="text" class="form-control form-control-sm form-control-custom"
+                data-brief-list="${escBAttr(groupKey)}.${escBAttr(fieldKey)}"
+                value="${escBAttr(val)}"
+                placeholder="Nhập mục ${idx + 1}...">
+            ${arr.length > 1 ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="removeBriefingListRow(this)" title="Xóa dòng"><i class="bi bi-x"></i></button>` : ''}
+        </div>
+    `).join('');
+}
+
+function addBriefingListRow(containerId, groupKey, fieldKey) {
+    const container = document.getElementById(containerId);
+    if (!container) return;
+    const count = container.querySelectorAll('[data-list-row]').length + 1;
+    const div = document.createElement('div');
+    div.className = 'briefing-dynamic-row';
+    div.setAttribute('data-list-row', '');
+    div.innerHTML = `
+        <span class="badge bg-light text-dark border" style="min-width:26px">${count}</span>
+        <input type="text" class="form-control form-control-sm form-control-custom"
+            data-brief-list="${escBAttr(groupKey)}.${escBAttr(fieldKey)}"
+            value=""
+            placeholder="Nhập mục ${count}...">
+        <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeBriefingListRow(this)" title="Xóa dòng"><i class="bi bi-x"></i></button>
+    `;
+    container.appendChild(div);
+}
+
+function removeBriefingListRow(btn) {
+    const row = btn.closest('[data-list-row]');
+    const parent = row?.parentElement;
+    if (!row || !parent) return;
+    row.remove();
+    parent.querySelectorAll('[data-list-row]').forEach((el, idx) => {
+        const badge = el.querySelector('.badge');
+        if (badge) badge.textContent = String(idx + 1);
+    });
+}
+
+function openBriefingEditor(id = null) {
+    if (typeof currentUser === 'undefined' || !currentUser || !currentUser.token) {
+        showToast('Vui lòng đăng nhập để soạn biên bản giao ban!', 'warning');
+        if (typeof showLoginModal === 'function') showLoginModal();
+        return;
+    }
+
+    let record = null;
+    if (id) {
+        record = globalBriefings.find(b => String(b.id) === String(id));
+        if (!record) return showToast('Không tìm thấy biên bản!', 'warning');
+        if (record.status === 'Signed') {
+            showToast('Biên bản đã ký duyệt và lưu Drive, mở chế độ chỉ xem.', 'primary');
+            return openBriefingPreview(id);
+        }
+    }
+
+    const payload = mergeBriefingPayload(record?.payload, record?.meetingDate);
+    currentBriefingDraft = {
+        id: record ? record.id : '',
+        status: record ? record.status : 'Draft',
+        title: record ? record.title : `Biên bản giao ban ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`,
+        payload,
+    };
+
+    renderBriefingEditorForm();
+    new bootstrap.Modal(document.getElementById('briefingEditorModal')).show();
+}
+
+function cloneBriefing(id) {
+    const source = globalBriefings.find(b => String(b.id) === String(id));
+    if (!source) return;
+    const todayIso = typeof toDateInputValue === 'function' ? toDateInputValue(new Date()) : new Date().toISOString().slice(0, 10);
+    const clonedPayload = mergeBriefingPayload(source.payload, todayIso);
+    clonedPayload.admin.meetingDate = todayIso;
+    clonedPayload.admin.secretaryName = currentUser?.name || clonedPayload.admin.secretaryName;
+
+    currentBriefingDraft = {
+        id: '',
+        status: 'Draft',
+        title: `Biên bản giao ban ngày ${formatBriefingDateVN(todayIso)}`,
+        payload: clonedPayload,
+    };
+
+    renderBriefingEditorForm();
+    new bootstrap.Modal(document.getElementById('briefingEditorModal')).show();
+    showToast('Đã tạo bản nháp mới kế thừa thông tin nhân sự từ kỳ trước.', 'primary');
+}
+
+function renderBriefingEditorForm() {
+    const body = document.getElementById('briefingEditorBody');
+    const titleEl = document.getElementById('briefingEditorModalLabel');
+    const signAndSaveBtn = document.getElementById('btnBriefingSaveAndSign');
+    if (!body || !currentBriefingDraft) return;
+
+    const isAdmin = typeof isAdminUser === 'function' && isAdminUser(currentUser);
+    if (titleEl) {
+        titleEl.textContent = currentBriefingDraft.id ? `Chỉnh sửa Biên bản (${currentBriefingDraft.id})` : 'Lập Biên bản Họp Giao ban Mới';
+    }
+    if (signAndSaveBtn) {
+        signAndSaveBtn.style.display = isAdmin ? 'inline-flex' : 'none';
+    }
+
+    const p = currentBriefingDraft.payload;
+    const adm = p.admin;
+    const sec = p.sections;
+
+    const deptIssuesBlock = (key, data) => `
+        <div class="row g-2 mt-2">
+            <div class="col-md-6">
+                <label class="form-label-custom">Vấn đề tồn tại / Lý do</label>
+                <textarea class="form-control form-control-sm form-control-custom" rows="2" data-brief="${escBAttr(key)}.issues" placeholder="Ghi vấn đề tồn tại hoặc lý do...">${escB(data.issues)}</textarea>
+            </div>
+            <div class="col-md-6">
+                <label class="form-label-custom">Giải pháp / Chỉ đạo của Chủ trì</label>
+                <textarea class="form-control form-control-sm form-control-custom" rows="2" data-brief="${escBAttr(key)}.solution" placeholder="Ghi giải pháp hoặc chỉ đạo của Chủ trì...">${escB(data.solution)}</textarea>
+            </div>
+        </div>
+    `;
+
+    body.innerHTML = `
+        <div class="briefing-nav-pills mb-3">
+            <button type="button" class="briefing-nav-pill active" onclick="scrollBriefingSection('briefSec1', this)">Phần I. Hành chính</button>
+            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept1', this)">1. Tổ Kho</button>
+            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept2', this)">2. Cung ứng</button>
+            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept3', this)">3. Dược LS</button>
+            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept4', this)">4. Thống kê</button>
+            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept5', this)">5. Nhà thuốc</button>
+            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept6', this)">6. 5S</button>
+            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept7', this)">7. Truyền thông</button>
+            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefSecBC', this)">Phần II.B-C</button>
+            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefSec3', this)">Phần III. Kết luận</button>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label-custom">Tiêu đề biên bản</label>
+            <input type="text" class="form-control form-control-custom" id="briefingTitleInput" value="${escBAttr(currentBriefingDraft.title)}" required>
+        </div>
+
+        <!-- PHẦN I -->
+        <div class="briefing-part-card" id="briefSec1">
+            <div class="briefing-part-header">
+                <h6 class="briefing-part-title">Phần I. Hành chính</h6>
+                <span class="briefing-timing-badge">Thời gian thực hiện: 1 phút</span>
+            </div>
+            <div class="p-3">
+                <div class="row g-3">
+                    <div class="col-md-4">
+                        <label class="form-label-custom">Chủ trì cuộc họp</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.chairName" value="${escBAttr(adm.chairName)}">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label-custom">Chức vụ</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.chairTitle" value="${escBAttr(adm.chairTitle)}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label-custom">Thư ký</label>
+                        <select class="form-select form-select-sm form-select-custom" data-brief="admin.secretaryName" onchange="syncSecretaryTitleFromSelect(this.value)">${renderStaffSelectOptions(adm.secretaryName)}</select>
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label-custom">Chức vụ</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.secretaryTitle" id="briefSecretaryTitleInput" value="${escBAttr(adm.secretaryTitle)}">
+                    </div>
+                    <div class="col-md-2 col-6">
+                        <label class="form-label-custom">Tham dự</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.attendedCount" value="${escBAttr(adm.attendedCount)}" placeholder="VD: 15">
+                    </div>
+                    <div class="col-md-2 col-6">
+                        <label class="form-label-custom">Tổng quân số</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.totalCount" value="${escBAttr(adm.totalCount)}" placeholder="VD: 16">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label-custom">Vắng</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.absentInfo" value="${escBAttr(adm.absentInfo)}">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label-custom">Lý do vắng</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.absentReason" value="${escBAttr(adm.absentReason)}">
+                    </div>
+                    <div class="col-12">
+                        <label class="form-label-custom">Thành phần mời tham dự khác (nếu có)</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.invitedGuests" value="${escBAttr(adm.invitedGuests)}" placeholder="Nhập tên/chức vụ thành phần mời (nếu có)...">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label-custom">Ngày họp</label>
+                        <input type="date" class="form-control form-control-sm form-control-custom" data-brief="admin.meetingDate" id="briefMeetingDateInput" value="${escBAttr(adm.meetingDate)}" onchange="syncBriefingTitleFromDate(this.value)">
+                    </div>
+                    <div class="col-md-3">
+                        <label class="form-label-custom">Địa điểm họp</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.location" value="${escBAttr(adm.location)}">
+                    </div>
+                    <div class="col-md-2 col-6">
+                        <label class="form-label-custom">Bắt đầu</label>
+                        <input type="time" class="form-control form-control-sm form-control-custom" data-brief="admin.startTime" id="briefStartTimeInput" value="${escBAttr(adm.startTime)}" onchange="syncBriefingDuration()">
+                    </div>
+                    <div class="col-md-2 col-6">
+                        <label class="form-label-custom">Kết thúc</label>
+                        <input type="time" class="form-control form-control-sm form-control-custom" data-brief="admin.endTime" id="briefEndTimeInput" value="${escBAttr(adm.endTime)}" onchange="syncBriefingDuration()">
+                    </div>
+                    <div class="col-md-2">
+                        <label class="form-label-custom">Tổng thời gian</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.durationText" id="briefDurationInput" value="${escBAttr(adm.durationText)}">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- PHẦN II.A -->
+        <div class="briefing-part-card">
+            <div class="briefing-part-header">
+                <h6 class="briefing-part-title">Phần II. Nội dung báo cáo — A. Công tác báo cáo thường quy</h6>
+                <span class="briefing-timing-badge">Tổng chuẩn: 17 phút</span>
+            </div>
+            <div class="p-3">
+                <!-- 1. Tổ Kho -->
+                <div class="briefing-dept-block" id="briefDept1">
+                    <div class="briefing-dept-head">
+                        <div class="briefing-dept-title">1. Tổ Kho <span class="briefing-timing-badge ms-1">4 phút</span></div>
+                        <div style="min-width:220px">
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.kho.reporter">${renderStaffSelectOptions(sec.kho.reporter)}</select>
+                        </div>
+                    </div>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="form-label-custom mb-0">+ Thuốc hết / sắp hết / dự trù chưa có hàng</label>
+                                <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" onclick="addBriefingListRow('khoOutOfStockList','sections.kho','outOfStock')">+ Thêm</button>
+                            </div>
+                            <div id="khoOutOfStockList">${renderDynamicLinesHtml('sections.kho', 'outOfStock', sec.kho.outOfStock)}</div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <label class="form-label-custom mb-0">+ Thuốc/VT cận hạn, hết hạn / ít sử dụng</label>
+                                <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" onclick="addBriefingListRow('khoNearExpiryList','sections.kho','nearExpiry')">+ Thêm</button>
+                            </div>
+                            <div id="khoNearExpiryList">${renderDynamicLinesHtml('sections.kho', 'nearExpiry', sec.kho.nearExpiry)}</div>
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label-custom">Vấn đề khác của kho (nếu có)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.kho.other" value="${escBAttr(sec.kho.other)}" placeholder="Nhập vấn đề khác của kho...">
+                        </div>
+                    </div>
+                    ${deptIssuesBlock('sections.kho', sec.kho)}
+                </div>
+
+                <!-- 2. Tổ Cung ứng -->
+                <div class="briefing-dept-block" id="briefDept2">
+                    <div class="briefing-dept-head">
+                        <div class="briefing-dept-title">2. Tổ Cung ứng và nghiệp vụ dược <span class="briefing-timing-badge ms-1">3 phút</span></div>
+                        <div style="min-width:220px">
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.cungUng.reporter">${renderStaffSelectOptions(sec.cungUng.reporter)}</select>
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label-custom">1. Gọi hàng & Giao hàng NCC</label>
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.cungUng.deliveryStatus">
+                                <option value="Đầy đủ, đúng hạn" ${sec.cungUng.deliveryStatus === 'Đầy đủ, đúng hạn' ? 'selected' : ''}>Đầy đủ, đúng hạn</option>
+                                <option value="Giao thiếu/chậm" ${sec.cungUng.deliveryStatus === 'Giao thiếu/chậm' ? 'selected' : ''}>Giao thiếu/chậm</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label-custom">Mặt hàng giao thiếu / chậm (nếu có)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.cungUng.delayedItems" value="${escBAttr(sec.cungUng.delayedItems)}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label-custom">2. Mặt hàng hết hàng / Đứt gãy nguồn cung từ nhà thầu</label>
+                            <textarea class="form-control form-control-sm form-control-custom" rows="2" data-brief="sections.cungUng.shortageItems">${escB(sec.cungUng.shortageItems)}</textarea>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label-custom">Phương án thuốc/VTYT thay thế, mua sắm bổ sung / điều phối nội bộ</label>
+                            <textarea class="form-control form-control-sm form-control-custom" rows="2" data-brief="sections.cungUng.replacementPlan">${escB(sec.cungUng.replacementPlan)}</textarea>
+                        </div>
+                    </div>
+                    ${deptIssuesBlock('sections.cungUng', sec.cungUng)}
+                </div>
+
+                <!-- 3. Tổ Dược lâm sàng -->
+                <div class="briefing-dept-block" id="briefDept3">
+                    <div class="briefing-dept-head">
+                        <div class="briefing-dept-title">3. Tổ Dược lâm sàng <span class="briefing-timing-badge ms-1">5 phút</span></div>
+                        <div style="min-width:220px">
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.duocLamSang.reporter">${renderStaffSelectOptions(sec.duocLamSang.reporter)}</select>
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-2 col-4">
+                            <label class="form-label-custom">Tổng cỡ mẫu</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.sampleTotal" value="${escBAttr(sec.duocLamSang.sampleTotal)}">
+                        </div>
+                        <div class="col-md-2 col-4">
+                            <label class="form-label-custom">Ngoại trú</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.sampleOutpatient" value="${escBAttr(sec.duocLamSang.sampleOutpatient)}">
+                        </div>
+                        <div class="col-md-2 col-4">
+                            <label class="form-label-custom">Nội trú</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.sampleInpatient" value="${escBAttr(sec.duocLamSang.sampleInpatient)}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label-custom">BS vi phạm nhiều nhất</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.topDoctor" value="${escBAttr(sec.duocLamSang.topDoctor)}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label-custom">Khoa vi phạm nhiều nhất</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.topDepartment" value="${escBAttr(sec.duocLamSang.topDepartment)}">
+                        </div>
+                        <div class="col-md-2 col-6">
+                            <label class="form-label-custom">Số ca ADR</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.adrCount" value="${escBAttr(sec.duocLamSang.adrCount)}">
+                        </div>
+                        <div class="col-md-2 col-6">
+                            <label class="form-label-custom">Đã gửi QG</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.adrNationalCount" value="${escBAttr(sec.duocLamSang.adrNationalCount)}">
+                        </div>
+                        <div class="col-md-2 col-4">
+                            <label class="form-label-custom">Đi buồng (ca)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.roundTotal" value="${escBAttr(sec.duocLamSang.roundTotal)}">
+                        </div>
+                        <div class="col-md-2 col-4">
+                            <label class="form-label-custom">Can thiệp (ca)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.roundIntervened" value="${escBAttr(sec.duocLamSang.roundIntervened)}">
+                        </div>
+                        <div class="col-md-2 col-4">
+                            <label class="form-label-custom">BS đồng thuận</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.roundAgreed" value="${escBAttr(sec.duocLamSang.roundAgreed)}">
+                        </div>
+                        <div class="col-md-2">
+                            <label class="form-label-custom">Hội chẩn (lượt)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.consultCount" value="${escBAttr(sec.duocLamSang.consultCount)}">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label-custom">Nội dung can thiệp chính (liều dùng, đường dùng, trùng lặp, chống chỉ định...)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.interventionContent" value="${escBAttr(sec.duocLamSang.interventionContent)}">
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label-custom">Số bản tin DLS phát hành</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.bulletinCount" value="${escBAttr(sec.duocLamSang.bulletinCount)}">
+                        </div>
+                        <div class="col-md-9">
+                            <label class="form-label-custom">Nội dung bản tin / cảnh báo an toàn thuốc</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.bulletinContent" value="${escBAttr(sec.duocLamSang.bulletinContent)}">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label-custom">Công tác thường quy khác (nếu có phát sinh)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.other" value="${escBAttr(sec.duocLamSang.other)}">
+                        </div>
+                    </div>
+                    ${deptIssuesBlock('sections.duocLamSang', sec.duocLamSang)}
+                </div>
+
+                <!-- 4. Thống kê -->
+                <div class="briefing-dept-block" id="briefDept4">
+                    <div class="briefing-dept-head">
+                        <div class="briefing-dept-title">4. Thống kê <span class="briefing-timing-badge ms-1">2 phút</span></div>
+                        <div style="min-width:220px">
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.thongKe.reporter">${renderStaffSelectOptions(sec.thongKe.reporter)}</select>
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-3">
+                            <label class="form-label-custom">Nộp báo cáo định kỳ</label>
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.thongKe.reportTiming">
+                                <option value="Đúng hạn" ${sec.thongKe.reportTiming === 'Đúng hạn' ? 'selected' : ''}>Đúng hạn</option>
+                                <option value="Chậm" ${sec.thongKe.reportTiming === 'Chậm' ? 'selected' : ''}>Chậm</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label-custom">Đối chiếu dữ liệu HIS</label>
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.thongKe.hisReconcile">
+                                <option value="Khớp" ${sec.thongKe.hisReconcile === 'Khớp' ? 'selected' : ''}>Khớp</option>
+                                <option value="Lệch" ${sec.thongKe.hisReconcile === 'Lệch' ? 'selected' : ''}>Lệch</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label-custom">Chi tiết lệch HIS (nếu có)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.thongKe.hisNote" value="${escBAttr(sec.thongKe.hisNote)}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label-custom">Cập nhật danh mục thuốc/VTYT, giá thầu, ánh xạ mã BHYT</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.thongKe.catalogUpdate" value="${escBAttr(sec.thongKe.catalogUpdate)}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label-custom">Kiểm kê, kiểm nhập: vấn đề phát sinh (hạn dùng/lô/SL)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.thongKe.inventoryNote" value="${escBAttr(sec.thongKe.inventoryNote)}">
+                        </div>
+                    </div>
+                    ${deptIssuesBlock('sections.thongKe', sec.thongKe)}
+                </div>
+
+                <!-- 5. Nhà thuốc bệnh viện -->
+                <div class="briefing-dept-block" id="briefDept5">
+                    <div class="briefing-dept-head">
+                        <div class="briefing-dept-title">5. Nhà thuốc bệnh viện <span class="briefing-timing-badge ms-1">1 phút</span></div>
+                        <div style="min-width:220px">
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.nhaThuoc.reporter">${renderStaffSelectOptions(sec.nhaThuoc.reporter)}</select>
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label-custom">Phản hồi người bệnh & tư vấn</label>
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.nhaThuoc.customerFeedback">
+                                <option value="Không có góp ý" ${sec.nhaThuoc.customerFeedback === 'Không có góp ý' ? 'selected' : ''}>Không có góp ý</option>
+                                <option value="Có góp ý" ${sec.nhaThuoc.customerFeedback === 'Có góp ý' ? 'selected' : ''}>Có góp ý</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label-custom">Nội dung góp ý (nếu có)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.nhaThuoc.feedbackDetail" value="${escBAttr(sec.nhaThuoc.feedbackDetail)}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label-custom">Mặt hàng hết, sắp hết cần bổ sung gấp</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.nhaThuoc.urgentItems" value="${escBAttr(sec.nhaThuoc.urgentItems)}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label-custom">Mặt hàng cận hạn (&lt; 6 tháng) cần luân chuyển</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.nhaThuoc.nearExpiryItems" value="${escBAttr(sec.nhaThuoc.nearExpiryItems)}">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label-custom">Hóa đơn điện tử & kiểm kê tiền - hàng</label>
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.nhaThuoc.invoiceStatus">
+                                <option value="Đầy đủ, khớp" ${sec.nhaThuoc.invoiceStatus === 'Đầy đủ, khớp' ? 'selected' : ''}>Đầy đủ, khớp</option>
+                                <option value="Vướng mắc" ${sec.nhaThuoc.invoiceStatus === 'Vướng mắc' ? 'selected' : ''}>Vướng mắc</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label-custom">Chi tiết vướng mắc (nếu có)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.nhaThuoc.invoiceNote" value="${escBAttr(sec.nhaThuoc.invoiceNote)}">
+                        </div>
+                    </div>
+                    ${deptIssuesBlock('sections.nhaThuoc', sec.nhaThuoc)}
+                </div>
+
+                <!-- 6. Thực hiện 5S -->
+                <div class="briefing-dept-block" id="briefDept6">
+                    <div class="briefing-dept-head">
+                        <div class="briefing-dept-title">6. Thực hiện 5S <span class="briefing-timing-badge ms-1">1 phút</span></div>
+                        <div style="min-width:220px">
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.namS.reporter">${renderStaffSelectOptions(sec.namS.reporter)}</select>
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-4">
+                            <label class="form-label-custom">Kết quả kiểm tra 5S chung</label>
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.namS.result">
+                                <option value="Đạt" ${sec.namS.result === 'Đạt' ? 'selected' : ''}>Đạt</option>
+                                <option value="Cần nhắc nhở" ${sec.namS.result === 'Cần nhắc nhở' ? 'selected' : ''}>Cần nhắc nhở</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label-custom">Khu vực / Dược sĩ cần nhắc nhở (nếu có)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.namS.remindTarget" value="${escBAttr(sec.namS.remindTarget)}">
+                        </div>
+                    </div>
+                    ${deptIssuesBlock('sections.namS', sec.namS)}
+                </div>
+
+                <!-- 7. Công tác truyền thông -->
+                <div class="briefing-dept-block mb-0" id="briefDept7">
+                    <div class="briefing-dept-head">
+                        <div class="briefing-dept-title">7. Công tác truyền thông <span class="briefing-timing-badge ms-1">1 phút</span></div>
+                        <div style="min-width:220px">
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.truyenThong.reporter">${renderStaffSelectOptions(sec.truyenThong.reporter)}</select>
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-3">
+                            <label class="form-label-custom">Số bài đã đăng (FB/Web)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.truyenThong.postCount" value="${escBAttr(sec.truyenThong.postCount)}">
+                        </div>
+                        <div class="col-md-9">
+                            <label class="form-label-custom">Chủ đề đã đăng</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.truyenThong.topics" value="${escBAttr(sec.truyenThong.topics)}">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label-custom">Tiến độ theo lịch phân công</label>
+                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.truyenThong.scheduleStatus">
+                                <option value="Đúng tiến độ" ${sec.truyenThong.scheduleStatus === 'Đúng tiến độ' ? 'selected' : ''}>Đúng tiến độ</option>
+                                <option value="Chậm/Chưa đăng" ${sec.truyenThong.scheduleStatus === 'Chậm/Chưa đăng' ? 'selected' : ''}>Chậm/Chưa đăng</option>
+                            </select>
+                        </div>
+                        <div class="col-md-8">
+                            <label class="form-label-custom">Lý do chậm / chưa đăng (nếu có)</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.truyenThong.delayReason" value="${escBAttr(sec.truyenThong.delayReason)}">
+                        </div>
+                        <div class="col-12">
+                            <label class="form-label-custom">Kế hoạch bài đăng kỳ tới / Đề xuất chủ đề chuyên môn</label>
+                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.truyenThong.nextPlan" value="${escBAttr(sec.truyenThong.nextPlan)}">
+                        </div>
+                    </div>
+                    ${deptIssuesBlock('sections.truyenThong', sec.truyenThong)}
+                </div>
+            </div>
+        </div>
+
+        <!-- PHẦN II.B & C -->
+        <div class="briefing-part-card" id="briefSecBC">
+            <div class="briefing-part-header">
+                <h6 class="briefing-part-title">B. Triển khai chỉ thị, nghị quyết cấp trên &amp; C. Ý kiến đề xuất</h6>
+                <span class="briefing-timing-badge">5 phút + 3 phút</span>
+            </div>
+            <div class="p-3 row g-3">
+                <div class="col-md-6">
+                    <label class="form-label-custom">B. Triển khai chỉ thị, nghị quyết cấp trên (5 phút)</label>
+                    <textarea class="form-control form-control-custom" rows="4" data-brief="partB" placeholder="Nhập các văn bản, chỉ thị, nghị quyết mới cần triển khai...">${escB(p.partB)}</textarea>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label-custom">C. Ý kiến đề xuất các Dược sĩ (3 phút)</label>
+                    <textarea class="form-control form-control-custom" rows="4" data-brief="partC" placeholder="Ghi nhận ý kiến, đề xuất của các Dược sĩ trong khoa...">${escB(p.partC)}</textarea>
+                </div>
+            </div>
+        </div>
+
+        <!-- PHẦN III -->
+        <div class="briefing-part-card mb-0" id="briefSec3">
+            <div class="briefing-part-header">
+                <h6 class="briefing-part-title">Phần III. Kết luận</h6>
+                <div class="d-flex align-items-center gap-2">
+                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="prefillComplianceIntoBriefing()">
+                        <i class="bi bi-magic me-1"></i>Nạp Khen thưởng / Vi phạm từ Nội quy
+                    </button>
+                    <span class="briefing-timing-badge">3 phút</span>
+                </div>
+            </div>
+            <div class="p-3 row g-3">
+                <div class="col-12">
+                    <label class="form-label-custom">1. Kết luận chung</label>
+                    <textarea class="form-control form-control-custom" rows="3" data-brief="conclusion.general" placeholder="Kết luận chung của Chủ trì cuộc họp...">${escB(p.conclusion.general)}</textarea>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label-custom">2. Khen thưởng</label>
+                    <textarea class="form-control form-control-custom" rows="3" id="briefConclusionRewards" data-brief="conclusion.rewards" placeholder="Ghi nhận khen thưởng...">${escB(p.conclusion.rewards)}</textarea>
+                </div>
+                <div class="col-md-6">
+                    <label class="form-label-custom">3. Vi phạm</label>
+                    <textarea class="form-control form-control-custom" rows="3" id="briefConclusionViolations" data-brief="conclusion.violations" placeholder="Ghi nhận vi phạm / nhắc nhở...">${escB(p.conclusion.violations)}</textarea>
+                </div>
+            </div>
+        </div>
+    `;
+}
+
+function scrollBriefingSection(sectionId, btn) {
+    document.querySelectorAll('.briefing-nav-pill').forEach(el => el.classList.remove('active'));
+    if (btn) btn.classList.add('active');
+    const target = document.getElementById(sectionId);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function syncBriefingTitleFromDate(dateStr) {
+    const titleInput = document.getElementById('briefingTitleInput');
+    if (titleInput && (!titleInput.value || titleInput.value.startsWith('Biên bản giao ban ngày '))) {
+        titleInput.value = `Biên bản giao ban ngày ${formatBriefingDateVN(dateStr)}`;
+    }
+}
+
+function syncSecretaryTitleFromSelect(name) {
+    const titleInput = document.getElementById('briefSecretaryTitleInput');
+    if (!titleInput) return;
+    const pos = typeof getStaffPosition === 'function' ? getStaffPosition(name) : '';
+    if (pos) titleInput.value = pos;
+}
+
+function syncBriefingDuration() {
+    const startVal = document.getElementById('briefStartTimeInput')?.value || '';
+    const endVal = document.getElementById('briefEndTimeInput')?.value || '';
+    const durInput = document.getElementById('briefDurationInput');
+    const computed = computeBriefingDuration(startVal, endVal);
+    if (durInput && computed) {
+        durInput.value = computed;
+    }
+}
+
+async function prefillComplianceIntoBriefing() {
+    if ((!globalCompliance || globalCompliance.length === 0) && typeof loadCompliance === 'function') {
+        await loadCompliance(true);
+    }
+    const rows = typeof globalCompliance !== 'undefined' && Array.isArray(globalCompliance) ? globalCompliance : [];
+    const dateVal = document.getElementById('briefMeetingDateInput')?.value || '';
+    const monthPrefix = dateVal ? dateVal.slice(0, 7) : '';
+
+    const rewards = [];
+    const violations = [];
+    rows.forEach(r => {
+        const item = typeof normalizeComplianceRow === 'function'
+            ? normalizeComplianceRow(r)
+            : { date: r[1], name: r[2], type: r[3], content: r[4] || r[3] };
+        const iso = typeof toDateInputValue === 'function' ? toDateInputValue(item.date) : '';
+        if (monthPrefix && iso && !iso.startsWith(monthPrefix)) return;
+        const line = `- ${item.name} (${formatBriefingDateVN(iso)}): ${item.content}`;
+        if (String(item.type || '').includes('Khen')) rewards.push(line);
+        else violations.push(line);
+    });
+
+    const rwEl = document.getElementById('briefConclusionRewards');
+    const vlEl = document.getElementById('briefConclusionViolations');
+    if (rwEl) rwEl.value = rewards.join('\n') || 'Không có';
+    if (vlEl) vlEl.value = violations.join('\n') || 'Không có';
+    showToast(`Đã nạp ${rewards.length} khen thưởng và ${violations.length} vi phạm từ Nội quy.`, 'success');
+}
+
+function collectBriefingPayloadFromForm() {
+    const payload = createEmptyBriefingPayload();
+    const container = document.getElementById('briefingEditorBody');
+    if (!container) return payload;
+
+    const setNested = (pathStr, val) => {
+        const parts = pathStr.split('.');
+        let ref = payload;
+        for (let i = 0; i < parts.length - 1; i++) {
+            if (!ref[parts[i]]) ref[parts[i]] = {};
+            ref = ref[parts[i]];
+        }
+        ref[parts[parts.length - 1]] = val;
+    };
+
+    container.querySelectorAll('[data-brief]').forEach(el => {
+        setNested(el.dataset.brief, el.value ?? '');
+    });
+
+    const listsMap = {};
+    container.querySelectorAll('[data-brief-list]').forEach(el => {
+        const key = el.dataset.briefList;
+        if (!listsMap[key]) listsMap[key] = [];
+        listsMap[key].push(el.value ?? '');
+    });
+    Object.keys(listsMap).forEach(key => setNested(key, listsMap[key]));
+
+    return payload;
+}
+
+async function saveBriefingForm(targetStatus = 'Draft', openSignAfter = false) {
+    if (typeof currentUser === 'undefined' || !currentUser || !currentUser.token) {
+        return showToast('Vui lòng đăng nhập!', 'warning');
+    }
+
+    const payload = collectBriefingPayloadFromForm();
+    const title = (document.getElementById('briefingTitleInput')?.value || '').trim()
+        || `Biên bản giao ban ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`;
+
+    const btn = openSignAfter
+        ? document.getElementById('btnBriefingSaveAndSign')
+        : (targetStatus === 'PendingSign' ? document.getElementById('btnBriefingSendSign') : document.getElementById('btnBriefingSaveDraft'));
+    if (btn && typeof setBtnLoading === 'function') setBtnLoading(btn, true);
+
+    try {
+        const res = await apiFetch('save_briefing', {
+            ...getAuthPayload(),
+            id: currentBriefingDraft?.id || '',
+            meetingDate: payload.admin.meetingDate,
+            title,
+            chairName: payload.admin.chairName,
+            secretaryName: payload.admin.secretaryName,
+            status: targetStatus,
+            payload,
+        });
+        if (res?.message === 'Action not found') {
+            throw new Error('Backend Apps Script chưa cập nhật các action Biên bản giao ban. Cần dán gas/GAS_Code.gs mới và Deploy lại Web App.');
+        }
+        if (res.status === 'error') throw new Error(res.message || 'Không thể lưu biên bản');
+
+        const saved = res.briefing;
+        if (saved) {
+            currentBriefingDraft = {
+                id: saved.id,
+                status: saved.status,
+                title: saved.title,
+                payload: mergeBriefingPayload(saved.payload, saved.meetingDate),
+            };
+        }
+
+        showToast(res.message || 'Đã lưu biên bản!', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('briefingEditorModal'))?.hide();
+        await loadBriefings(true);
+
+        if (openSignAfter && saved?.id) {
+            openBriefingSignModal(saved.id);
+        }
+    } catch (err) {
+        showToast('Lỗi: ' + err.message, 'danger');
+    } finally {
+        if (btn && typeof setBtnLoading === 'function') {
+            const label = openSignAfter
+                ? '<i class="bi bi-pen-fill me-1"></i>Lưu &amp; Ký online'
+                : (targetStatus === 'PendingSign' ? '<i class="bi bi-send-check me-1"></i>Hoàn tất &amp; Chờ Admin ký' : '<i class="bi bi-save me-1"></i>Lưu nháp');
+            setBtnLoading(btn, false, label);
+        }
+    }
+}
+
+function openBriefingPreview(id) {
+    const briefing = globalBriefings.find(b => String(b.id) === String(id));
+    if (!briefing) return showToast('Không tìm thấy biên bản!', 'warning');
+
+    const titleEl = document.getElementById('briefingPreviewTitle');
+    const metaEl = document.getElementById('briefingPreviewMeta');
+    const paperEl = document.getElementById('briefingPreviewPaper');
+    const actionsEl = document.getElementById('briefingPreviewActions');
+
+    if (titleEl) titleEl.textContent = briefing.title || 'Xem Biên bản Giao ban';
+    if (metaEl) metaEl.innerHTML = `${getBriefingStatusBadge(briefing.status)} <span class="ms-2 small text-muted">Mã: ${escB(briefing.id)}</span>`;
+    if (paperEl) paperEl.innerHTML = buildBriefingDocumentHtml(briefing);
+
+    const canAdmin = typeof isAdminUser === 'function' && isAdminUser(currentUser);
+    const safeDriveUrl = typeof safeExternalUrl === 'function' ? safeExternalUrl(briefing.driveFileUrl) : '';
+
+    if (actionsEl) {
+        actionsEl.innerHTML = `
+            ${safeDriveUrl ? `<a href="${escBAttr(safeDriveUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-outline-success btn-rounded"><i class="bi bi-google me-1"></i>Mở file trên Drive</a>` : ''}
+            ${briefing.status !== 'Signed' ? `<button type="button" class="btn btn-sm btn-outline-primary btn-rounded" onclick="switchPreviewToEditor(${jsBArg(briefing.id)})"><i class="bi bi-pencil-square me-1"></i>Chỉnh sửa</button>` : ''}
+            ${(canAdmin && briefing.status !== 'Signed') ? `<button type="button" class="btn btn-sm btn-success btn-rounded" onclick="switchPreviewToSign(${jsBArg(briefing.id)})"><i class="bi bi-pen-fill me-1"></i>Admin Ký online</button>` : ''}
+            <div class="dropdown d-inline-block">
+                <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle btn-rounded" data-bs-toggle="dropdown">
+                    <i class="bi bi-download me-1"></i>Xuất file
+                </button>
+                <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(briefing.id)},'pdf')"><i class="bi bi-filetype-pdf text-danger"></i>PDF / In A4</button></li>
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(briefing.id)},'doc')"><i class="bi bi-file-earmark-word text-primary"></i>Word (.doc)</button></li>
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(briefing.id)},'xlsx')"><i class="bi bi-file-earmark-excel text-success"></i>Excel (.xlsx)</button></li>
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(briefing.id)},'csv')"><i class="bi bi-filetype-csv text-info"></i>CSV (.csv)</button></li>
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(briefing.id)},'html')"><i class="bi bi-filetype-html text-warning"></i>HTML độc lập</button></li>
+                    <li><button class="dropdown-item" type="button" onclick="exportBriefingSingle(${jsBArg(briefing.id)},'json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
+                </ul>
+            </div>
+        `;
+    }
+
+    new bootstrap.Modal(document.getElementById('briefingPreviewModal')).show();
+}
+
+function switchPreviewToEditor(id) {
+    bootstrap.Modal.getInstance(document.getElementById('briefingPreviewModal'))?.hide();
+    setTimeout(() => openBriefingEditor(id), 300);
+}
+
+function switchPreviewToSign(id) {
+    bootstrap.Modal.getInstance(document.getElementById('briefingPreviewModal'))?.hide();
+    setTimeout(() => openBriefingSignModal(id), 300);
+}
+
+/* ── Online Signature Pad (Admin Only) ── */
+function initSignaturePad() {
+    const canvas = document.getElementById('briefingSignatureCanvas');
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    signatureCanvasState.canvas = canvas;
+    signatureCanvasState.ctx = ctx;
+
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#0f172a';
+
+    if (signatureCanvasState.bound) return;
+    signatureCanvasState.bound = true;
+
+    const getPos = (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const scaleX = canvas.width / rect.width;
+        const scaleY = canvas.height / rect.height;
+        return {
+            x: (e.clientX - rect.left) * scaleX,
+            y: (e.clientY - rect.top) * scaleY,
+        };
+    };
+
+    canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        canvas.setPointerCapture(e.pointerId);
+        const pos = getPos(e);
+        signatureCanvasState.drawing = true;
+        signatureCanvasState.hasStroke = true;
+        ctx.beginPath();
+        ctx.moveTo(pos.x, pos.y);
+    });
+
+    canvas.addEventListener('pointermove', (e) => {
+        if (!signatureCanvasState.drawing) return;
+        e.preventDefault();
+        const pos = getPos(e);
+        ctx.lineTo(pos.x, pos.y);
+        ctx.stroke();
+    });
+
+    const stopDraw = () => {
+        if (!signatureCanvasState.drawing) return;
+        signatureCanvasState.drawing = false;
+        ctx.closePath();
+    };
+
+    canvas.addEventListener('pointerup', stopDraw);
+    canvas.addEventListener('pointercancel', stopDraw);
+}
+
+function clearSignaturePad() {
+    const { canvas, ctx } = signatureCanvasState;
+    if (!canvas || !ctx) return;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    signatureCanvasState.hasStroke = false;
+}
+
+function getSavedAdminSignatureKey() {
+    const uname = String(currentUser?.username || 'admin').trim().toLowerCase();
+    return `adminSavedSignature_${uname}`;
+}
+
+function getActiveSavedAdminSignature() {
+    const sig = typeof currentUser !== 'undefined' && currentUser ? currentUser.signature : null;
+    if (sig && (sig.dataUrl || sig.fileId || sig.fileUrl)) {
+        return {
+            available: true,
+            dataUrl: String(sig.dataUrl || '').trim(),
+            fileId: String(sig.fileId || '').trim(),
+            fileUrl: String(sig.fileUrl || '').trim(),
+            updatedAt: String(sig.updatedAt || '').trim(),
+            source: sig.dataUrl ? 'server' : 'server-drive',
+        };
+    }
+    let localSig = '';
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localSig = localStorage.getItem(getSavedAdminSignatureKey()) || '';
+        }
+    } catch { }
+    if (localSig) {
+        return {
+            available: true,
+            dataUrl: localSig,
+            fileId: '',
+            fileUrl: '',
+            updatedAt: '',
+            source: 'local',
+        };
+    }
+    return { available: false, dataUrl: '', fileId: '', fileUrl: '', updatedAt: '', source: '' };
+}
+
+function updateCurrentUserSignatureState(sigMeta) {
+    if (typeof currentUser === 'undefined' || !currentUser) return;
+    const normalized = typeof normalizeUserSignatureObj === 'function'
+        ? normalizeUserSignatureObj(sigMeta)
+        : (sigMeta || null);
+    currentUser.signature = normalized;
+    if (typeof persistUserSession === 'function') {
+        persistUserSession(currentUser);
+    }
+    try {
+        if (typeof localStorage !== 'undefined') {
+            if (normalized?.dataUrl) {
+                localStorage.setItem(getSavedAdminSignatureKey(), normalized.dataUrl);
+            } else if (!normalized) {
+                localStorage.removeItem(getSavedAdminSignatureKey());
+            }
+        }
+    } catch { }
+    if (typeof updateMySignatureButton === 'function') {
+        updateMySignatureButton();
+    }
+    if (typeof globalStaffUsers !== 'undefined' && Array.isArray(globalStaffUsers)) {
+        const curUname = String(currentUser.username || '').trim().toLowerCase();
+        const match = globalStaffUsers.find(u => String(u.username || '').trim().toLowerCase() === curUname);
+        if (match) {
+            match.hasSignature = !!normalized;
+            match.signatureDataUrl = normalized?.dataUrl || '';
+            match.signatureFileUrl = normalized?.fileUrl || '';
+            if (typeof renderStaffTable === 'function') renderStaffTable();
+        }
+    }
+}
+
+function renderSavedSignaturePane() {
+    const availBox = document.getElementById('signSavedAvailableBox');
+    const missingBox = document.getElementById('signSavedMissingBox');
+    const imgEl = document.getElementById('signSavedPreviewImg');
+    const metaEl = document.getElementById('signSavedMetaText');
+    if (!availBox || !missingBox) return;
+
+    const info = getActiveSavedAdminSignature();
+    if (!info.available) {
+        availBox.classList.add('d-none');
+        missingBox.classList.remove('d-none');
+        if (imgEl) imgEl.src = '';
+        return;
+    }
+
+    availBox.classList.remove('d-none');
+    missingBox.classList.add('d-none');
+    if (imgEl) {
+        imgEl.src = info.dataUrl || '';
+        imgEl.classList.toggle('d-none', !info.dataUrl);
+    }
+    if (metaEl) {
+        if (info.source === 'server' || info.source === 'server-drive') {
+            const when = info.updatedAt ? ` &bull; Cập nhật: ${info.updatedAt}` : '';
+            metaEl.innerHTML = `<i class="bi bi-cloud-check text-success me-1"></i>Đã lưu trên tài khoản Admin (${escB(currentUser?.name || '')})${when}`;
+        } else {
+            metaEl.innerHTML = `<i class="bi bi-hdd text-primary me-1"></i>Đang dùng chữ ký đã lưu trên trình duyệt này`;
+        }
+    }
+}
+
+function updateBriefingSignSubmitButton() {
+    const btn = document.getElementById('btnConfirmBriefingSign');
+    if (!btn) return;
+    if (signatureCanvasState.mode === 'saved' && getActiveSavedAdminSignature().available) {
+        btn.innerHTML = '<i class="bi bi-patch-check-fill me-1"></i>Ký ngay bằng chữ ký đã lưu &amp; Lưu Drive';
+    } else {
+        btn.innerHTML = '<i class="bi bi-patch-check-fill me-1"></i>Xác nhận ký &amp; Lưu Google Drive';
+    }
+}
+
+function switchSignatureMode(mode) {
+    const normalizedMode = mode === 'draw' ? 'draw' : (mode === 'upload' ? 'upload' : 'saved');
+    signatureCanvasState.mode = normalizedMode;
+
+    const savedPane = document.getElementById('signSavedModePane');
+    const uploadPane = document.getElementById('signUploadModePane');
+    const drawPane = document.getElementById('signDrawModePane');
+    const btnSaved = document.getElementById('btnSigModeSaved');
+    const btnUpload = document.getElementById('btnSigModeUpload');
+    const btnDraw = document.getElementById('btnSigModeDraw');
+
+    if (savedPane) savedPane.classList.toggle('d-none', normalizedMode !== 'saved');
+    if (uploadPane) uploadPane.classList.toggle('d-none', normalizedMode !== 'upload');
+    if (drawPane) drawPane.classList.toggle('d-none', normalizedMode !== 'draw');
+    if (btnSaved) btnSaved.classList.toggle('active', normalizedMode === 'saved');
+    if (btnUpload) btnUpload.classList.toggle('active', normalizedMode === 'upload');
+    if (btnDraw) btnDraw.classList.toggle('active', normalizedMode === 'draw');
+
+    if (normalizedMode === 'saved') {
+        renderSavedSignaturePane();
+    }
+    updateBriefingSignSubmitButton();
+}
+
+function renderSignatureUploadPreview(dataUrl) {
+    const box = document.getElementById('signUploadPreviewBox');
+    const img = document.getElementById('signUploadPreviewImg');
+    const empty = document.getElementById('signUploadEmptyHint');
+    if (!box || !img) return;
+    if (dataUrl) {
+        img.src = dataUrl;
+        box.classList.remove('d-none');
+        if (empty) empty.classList.add('d-none');
+    } else {
+        img.src = '';
+        box.classList.add('d-none');
+        if (empty) empty.classList.remove('d-none');
+    }
+}
+
+function processLoadedSignatureImage(imgObj, removeWhiteBg = true) {
+    const maxW = 460;
+    const maxH = 170;
+    const ratio = Math.min(maxW / (imgObj.width || maxW), maxH / (imgObj.height || maxH), 1);
+    const w = Math.max(1, Math.round((imgObj.width || maxW) * ratio));
+    const h = Math.max(1, Math.round((imgObj.height || maxH) * ratio));
+
+    const tmpCanvas = document.createElement('canvas');
+    tmpCanvas.width = w;
+    tmpCanvas.height = h;
+    const ctx = tmpCanvas.getContext('2d');
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(imgObj, 0, 0, w, h);
+
+    if (removeWhiteBg) {
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const data = imgData.data;
+        for (let i = 0; i < data.length; i += 4) {
+            if (data[i] > 225 && data[i + 1] > 225 && data[i + 2] > 225 && data[i + 3] > 0) {
+                data[i + 3] = 0;
+            }
+        }
+        ctx.putImageData(imgData, 0, 0);
+    }
+
+    return tmpCanvas.toDataURL('image/png');
+}
+
+function readSignatureFileAsProcessedDataUrl(file, removeWhiteBg, onSuccess, onError) {
+    if (!file) return;
+    if (!file.type || !file.type.startsWith('image/')) {
+        if (typeof showToast === 'function') {
+            showToast('Vui lòng chọn file ảnh hợp lệ (PNG, JPG, WEBP, SVG)!', 'warning');
+        }
+        return;
+    }
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+            const processed = processLoadedSignatureImage(img, removeWhiteBg);
+            onSuccess(processed, img);
+        };
+        img.onerror = () => {
+            if (typeof onError === 'function') onError();
+            else if (typeof showToast === 'function') showToast('Không thể đọc ảnh chữ ký vừa chọn.', 'danger');
+        };
+        img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+}
+
+function handleSignatureImageUpload(input) {
+    const file = input?.files?.[0];
+    if (!file) return;
+    const removeBg = document.getElementById('signRemoveBgCheckbox')?.checked ?? true;
+    readSignatureFileAsProcessedDataUrl(file, removeBg, (processed, img) => {
+        signatureCanvasState.rawUploadImage = img;
+        signatureCanvasState.uploadedDataUrl = processed;
+        renderSignatureUploadPreview(processed);
+        showToast('Đã tải ảnh chữ ký sẵn sàng sử dụng!', 'success');
+    });
+}
+
+function reprocessUploadedSignatureBg() {
+    if (!signatureCanvasState.rawUploadImage) return;
+    const removeBg = document.getElementById('signRemoveBgCheckbox')?.checked ?? true;
+    const processed = processLoadedSignatureImage(signatureCanvasState.rawUploadImage, removeBg);
+    signatureCanvasState.uploadedDataUrl = processed;
+    renderSignatureUploadPreview(processed);
+}
+
+function clearUploadedSignature() {
+    signatureCanvasState.uploadedDataUrl = '';
+    signatureCanvasState.rawUploadImage = null;
+    const fileInput = document.getElementById('signSignatureImageInput');
+    if (fileInput) fileInput.value = '';
+    renderSignatureUploadPreview('');
+}
+
+/* ── Cài đặt Chữ ký mặc định của Admin (#mySignatureModal) ── */
+function renderMySignatureModalPreview() {
+    const box = document.getElementById('mySigPreviewBox');
+    const img = document.getElementById('mySigPreviewImg');
+    const empty = document.getElementById('mySigEmptyHint');
+    const metaEl = document.getElementById('mySigUpdatedMeta');
+    const delBtn = document.getElementById('btnDeleteMySignature');
+    if (!box || !img) return;
+
+    const previewUrl = mySignatureModalState.draftDataUrl || '';
+    const savedInfo = getActiveSavedAdminSignature();
+    if (previewUrl) {
+        img.src = previewUrl;
+        box.classList.remove('d-none');
+        if (empty) empty.classList.add('d-none');
+        if (metaEl) {
+            metaEl.textContent = mySignatureModalState.rawImage
+                ? 'Ảnh mới vừa chọn — bấm "Lưu chữ ký lên hệ thống" để hoàn tất.'
+                : (savedInfo.updatedAt ? `Đang lưu trên hệ thống (Cập nhật: ${savedInfo.updatedAt})` : 'Chữ ký đang áp dụng cho tài khoản của bạn.');
+        }
+    } else {
+        img.src = '';
+        box.classList.add('d-none');
+        if (empty) empty.classList.remove('d-none');
+        if (metaEl) metaEl.textContent = '';
+    }
+    if (delBtn) delBtn.classList.toggle('d-none', !savedInfo.available);
+}
+
+function openMySignatureModal(fromSignModal = false) {
+    if (typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) {
+        return showToast('⛔ Chỉ Admin mới có quyền cài đặt chữ ký mặc định!', 'warning');
+    }
+
+    mySignatureModalState.returnToSignId = fromSignModal ? signatureCanvasState.signingId : null;
+    if (fromSignModal && typeof bootstrap !== 'undefined') {
+        bootstrap.Modal.getInstance(document.getElementById('briefingSignModal'))?.hide();
+    }
+
+    const ownerEl = document.getElementById('mySigOwnerName');
+    if (ownerEl) ownerEl.textContent = `${currentUser.name || currentUser.username} (${currentUser.username})`;
+    const fileInput = document.getElementById('mySigFileInput');
+    if (fileInput) fileInput.value = '';
+
+    const saved = getActiveSavedAdminSignature();
+    mySignatureModalState.rawImage = null;
+    mySignatureModalState.draftDataUrl = saved.dataUrl || '';
+    renderMySignatureModalPreview();
+
+    const modalEl = document.getElementById('mySignatureModal');
+    if (modalEl && typeof bootstrap !== 'undefined') {
+        setTimeout(() => new bootstrap.Modal(modalEl).show(), fromSignModal ? 220 : 0);
+    }
+}
+
+function handleMySignatureUpload(input) {
+    const file = input?.files?.[0];
+    if (!file) return;
+    const removeBg = document.getElementById('mySigRemoveBgCheckbox')?.checked ?? true;
+    readSignatureFileAsProcessedDataUrl(file, removeBg, (processed, img) => {
+        mySignatureModalState.rawImage = img;
+        mySignatureModalState.draftDataUrl = processed;
+        renderMySignatureModalPreview();
+    });
+}
+
+function reprocessMySignatureBg() {
+    if (!mySignatureModalState.rawImage) return;
+    const removeBg = document.getElementById('mySigRemoveBgCheckbox')?.checked ?? true;
+    mySignatureModalState.draftDataUrl = processLoadedSignatureImage(mySignatureModalState.rawImage, removeBg);
+    renderMySignatureModalPreview();
+}
+
+async function saveAdminDefaultSignatureRequest(signatureDataUrl) {
+    const res = await apiFetch('save_my_signature', {
+        ...getAuthPayload(),
+        signatureDataUrl,
+    });
+    if (res?.message === 'Action not found') {
+        throw new Error('Backend Apps Script chưa deploy action save_my_signature.');
+    }
+    if (res?.status === 'error') {
+        throw new Error(res.message || 'Không thể lưu chữ ký mặc định');
+    }
+    const sigMeta = res?.signature
+        ? Object.assign({}, res.signature, { dataUrl: res.signature.dataUrl || signatureDataUrl })
+        : { dataUrl: signatureDataUrl, updatedAt: new Date().toISOString() };
+    updateCurrentUserSignatureState(sigMeta);
+    return sigMeta;
+}
+
+async function saveMySignatureToServer() {
+    if (typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) {
+        return showToast('⛔ Chỉ Admin mới có quyền lưu chữ ký!', 'warning');
+    }
+    const dataUrl = mySignatureModalState.draftDataUrl;
+    if (!dataUrl) {
+        return showToast('Vui lòng chọn file ảnh chữ ký trước khi lưu!', 'warning');
+    }
+
+    const btn = document.getElementById('btnSaveMySignature');
+    if (btn && typeof setBtnLoading === 'function') setBtnLoading(btn, true);
+    try {
+        await saveAdminDefaultSignatureRequest(dataUrl);
+        showToast('Đã lưu chữ ký mặc định lên tài khoản Admin!', 'success');
+        const returnId = mySignatureModalState.returnToSignId;
+        mySignatureModalState.returnToSignId = null;
+        if (typeof bootstrap !== 'undefined') {
+            bootstrap.Modal.getInstance(document.getElementById('mySignatureModal'))?.hide();
+        }
+        if (returnId) {
+            setTimeout(() => openBriefingSignModal(returnId), 260);
+        }
+    } catch (err) {
+        showToast('Lỗi: ' + err.message, 'danger');
+    } finally {
+        if (btn && typeof setBtnLoading === 'function') {
+            setBtnLoading(btn, false, '<i class="bi bi-cloud-check-fill me-1"></i>Lưu chữ ký lên hệ thống');
+        }
+    }
+}
+
+async function deleteMySignatureFromServer() {
+    if (typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) return;
+    if (!confirm('Xóa chữ ký mặc định đang lưu trên tài khoản của bạn?')) return;
+
+    const btn = document.getElementById('btnDeleteMySignature');
+    if (btn && typeof setBtnLoading === 'function') setBtnLoading(btn, true);
+    try {
+        const res = await apiFetch('delete_my_signature', getAuthPayload());
+        if (res?.status === 'error') throw new Error(res.message || 'Không thể xóa chữ ký');
+        updateCurrentUserSignatureState(null);
+        mySignatureModalState.rawImage = null;
+        mySignatureModalState.draftDataUrl = '';
+        renderMySignatureModalPreview();
+        renderSavedSignaturePane();
+        showToast(res?.message || 'Đã xóa chữ ký mặc định!', 'success');
+    } catch (err) {
+        showToast('Lỗi: ' + err.message, 'danger');
+    } finally {
+        if (btn && typeof setBtnLoading === 'function') {
+            setBtnLoading(btn, false, '<i class="bi bi-trash3 me-1"></i>Xóa chữ ký đã lưu');
+        }
+    }
+}
+
+function openBriefingSignModal(id) {
+    if (typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) {
+        return showToast('⛔ Chỉ Admin mới có quyền ký duyệt biên bản!', 'warning');
+    }
+    const briefing = globalBriefings.find(b => String(b.id) === String(id));
+    if (!briefing) return showToast('Không tìm thấy biên bản cần ký!', 'warning');
+    if (briefing.status === 'Signed') {
+        return openBriefingPreview(id);
+    }
+
+    signatureCanvasState.signingId = id;
+    const infoEl = document.getElementById('signBriefingSummary');
+    const previewEl = document.getElementById('signBriefingDocPreview');
+    const signerInput = document.getElementById('signBriefingSignerName');
+
+    if (infoEl) {
+        infoEl.innerHTML = `<strong>${escB(briefing.title)}</strong> &bull; Ngày họp: <b>${escB(formatBriefingDateVN(briefing.meetingDate))}</b> &bull; Thư ký: ${escB(briefing.secretaryName || '—')}`;
+    }
+    if (previewEl) {
+        previewEl.innerHTML = buildBriefingDocumentHtml(briefing);
+    }
+    if (signerInput) {
+        signerInput.value = briefing.chairName || currentUser?.name || 'Nguyễn Thị Hương Giang';
+    }
+
+    initSignaturePad();
+    clearSignaturePad();
+
+    signatureCanvasState.rawUploadImage = null;
+    signatureCanvasState.uploadedDataUrl = '';
+    const fileInput = document.getElementById('signSignatureImageInput');
+    if (fileInput) fileInput.value = '';
+    renderSignatureUploadPreview('');
+
+    const savedInfo = getActiveSavedAdminSignature();
+    renderSavedSignaturePane();
+    switchSignatureMode(savedInfo.available ? 'saved' : 'upload');
+
+    new bootstrap.Modal(document.getElementById('briefingSignModal')).show();
+}
+
+async function submitBriefingSignature() {
+    if (typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) {
+        return showToast('⛔ Chỉ Admin mới có quyền ký!', 'warning');
+    }
+    const id = signatureCanvasState.signingId;
+    if (!id) return;
+
+    let signatureDataUrl = '';
+    let useSavedSignature = false;
+    let shouldSaveAsDefault = false;
+
+    if (signatureCanvasState.mode === 'saved') {
+        const savedInfo = getActiveSavedAdminSignature();
+        if (!savedInfo.available) {
+            return showToast('Tài khoản chưa có chữ ký mặc định. Vui lòng cài chữ ký trước hoặc chọn Tải ảnh khác!', 'warning');
+        }
+        useSavedSignature = true;
+        signatureDataUrl = savedInfo.dataUrl || '';
+    } else if (signatureCanvasState.mode === 'upload') {
+        if (!signatureCanvasState.uploadedDataUrl) {
+            return showToast('Vui lòng tải ảnh chữ ký lên hoặc chọn chế độ khác!', 'warning');
+        }
+        signatureDataUrl = signatureCanvasState.uploadedDataUrl;
+        shouldSaveAsDefault = document.getElementById('signRememberCheckbox')?.checked ?? true;
+    } else {
+        if (!signatureCanvasState.hasStroke || !signatureCanvasState.canvas) {
+            return showToast('Vui lòng vẽ chữ ký tay vào khung trước khi xác nhận!', 'warning');
+        }
+        signatureDataUrl = signatureCanvasState.canvas.toDataURL('image/png');
+        shouldSaveAsDefault = document.getElementById('signDrawSaveDefaultCheckbox')?.checked ?? false;
+    }
+
+    const signerName = (document.getElementById('signBriefingSignerName')?.value || '').trim()
+        || currentUser?.name
+        || 'Nguyễn Thị Hương Giang';
+    const btn = document.getElementById('btnConfirmBriefingSign');
+    const prevBtnHtml = btn ? btn.innerHTML : '';
+    if (btn && typeof setBtnLoading === 'function') setBtnLoading(btn, true);
+
+    try {
+        if (shouldSaveAsDefault && signatureDataUrl) {
+            try {
+                await saveAdminDefaultSignatureRequest(signatureDataUrl);
+            } catch (_syncErr) {
+                updateCurrentUserSignatureState({ dataUrl: signatureDataUrl });
+            }
+        }
+
+        const payload = {
+            ...getAuthPayload(),
+            id,
+            signerName,
+        };
+        if (useSavedSignature) payload.useSavedSignature = true;
+        if (signatureDataUrl) payload.signatureDataUrl = signatureDataUrl;
+
+        const res = await apiFetch('sign_briefing', payload);
+        if (res?.message === 'Action not found') {
+            throw new Error('Backend Apps Script chưa deploy action sign_briefing.');
+        }
+        if (res.status === 'error') throw new Error(res.message || 'Không thể ký duyệt biên bản');
+
+        showToast(res.message || 'Đã ký online và lưu biên bản lên Google Drive!', 'success');
+        bootstrap.Modal.getInstance(document.getElementById('briefingSignModal'))?.hide();
+        await loadBriefings(true);
+        if (res.briefing?.id) {
+            openBriefingPreview(res.briefing.id);
+        }
+    } catch (err) {
+        showToast('Lỗi khi ký: ' + err.message, 'danger');
+    } finally {
+        if (btn && typeof setBtnLoading === 'function') {
+            setBtnLoading(btn, false, prevBtnHtml);
+        }
+        updateBriefingSignSubmitButton();
+    }
+}
+
+async function deleteBriefing(id) {
+    if (typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) {
+        return showToast('⛔ Chỉ Admin mới có quyền xóa biên bản!', 'warning');
+    }
+    const briefing = globalBriefings.find(b => String(b.id) === String(id));
+    if (!confirm(`Xóa biên bản "${briefing ? briefing.title : id}"?`)) return;
+
+    try {
+        const res = await apiFetch('delete_briefing', { ...getAuthPayload(), id });
+        if (res.status === 'error') throw new Error(res.message || 'Không thể xóa biên bản');
+        showToast(res.message || 'Đã xóa biên bản!', 'success');
+        loadBriefings(true);
+    } catch (err) {
+        showToast('Lỗi: ' + err.message, 'danger');
+    }
+}
+
+/* ── Export Helpers for Briefings ── */
+function briefingToExportTables(briefing) {
+    const p = mergeBriefingPayload(briefing?.payload, briefing?.meetingDate);
+    const adm = p.admin;
+    const s = p.sections;
+
+    const adminRows = [
+        { 'Mục': 'Mã biên bản', 'Giá trị': briefing.id || '' },
+        { 'Mục': 'Tiêu đề', 'Giá trị': briefing.title || '' },
+        { 'Mục': 'Trạng thái', 'Giá trị': briefing.status || '' },
+        { 'Mục': 'Ngày họp', 'Giá trị': formatBriefingDateVN(adm.meetingDate || briefing.meetingDate) },
+        { 'Mục': 'Địa điểm', 'Giá trị': adm.location },
+        { 'Mục': 'Bắt đầu - Kết thúc', 'Giá trị': `${adm.startTime} - ${adm.endTime} (${computeBriefingDuration(adm.startTime, adm.endTime) || adm.durationText})` },
+        { 'Mục': 'Chủ trì', 'Giá trị': `${adm.chairName} (${adm.chairTitle})` },
+        { 'Mục': 'Thư ký', 'Giá trị': `${adm.secretaryName} (${adm.secretaryTitle})` },
+        { 'Mục': 'Tham dự / Tổng', 'Giá trị': `${adm.attendedCount}/${adm.totalCount} (Vắng: ${adm.absentInfo} - ${adm.absentReason})` },
+        { 'Mục': 'Thành phần mời khác', 'Giá trị': adm.invitedGuests || 'Không' },
+        { 'Mục': 'Link Google Drive', 'Giá trị': briefing.driveFileUrl || 'Chưa lưu Drive' },
+    ];
+
+    const routineRows = [
+        {
+            'TT': 1,
+            'Bộ phận': 'Tổ Kho (4 phút)',
+            'Người báo cáo': s.kho.reporter,
+            'Nội dung báo cáo': `Hết/sắp hết: ${s.kho.outOfStock.filter(Boolean).join('; ')} | Cận hạn/ít SD: ${s.kho.nearExpiry.filter(Boolean).join('; ')} | Khác: ${s.kho.other}`,
+            'Vấn đề tồn tại / Lý do': s.kho.issues,
+            'Giải pháp / Chỉ đạo của Chủ trì': s.kho.solution,
+        },
+        {
+            'TT': 2,
+            'Bộ phận': 'Tổ Cung ứng & NVD (3 phút)',
+            'Người báo cáo': s.cungUng.reporter,
+            'Nội dung báo cáo': `Giao hàng: ${s.cungUng.deliveryStatus} (${s.cungUng.delayedItems}) | Thiếu/đứt gãy: ${s.cungUng.shortageItems} | Thay thế: ${s.cungUng.replacementPlan}`,
+            'Vấn đề tồn tại / Lý do': s.cungUng.issues,
+            'Giải pháp / Chỉ đạo của Chủ trì': s.cungUng.solution,
+        },
+        {
+            'TT': 3,
+            'Bộ phận': 'Tổ Dược lâm sàng (5 phút)',
+            'Người báo cáo': s.duocLamSang.reporter,
+            'Nội dung báo cáo': `Mẫu: ${s.duocLamSang.sampleTotal} (Ngoại: ${s.duocLamSang.sampleOutpatient}, Nội: ${s.duocLamSang.sampleInpatient}) | ADR: ${s.duocLamSang.adrCount} (QG: ${s.duocLamSang.adrNationalCount}) | Đi buồng: ${s.duocLamSang.roundTotal}, can thiệp: ${s.duocLamSang.roundIntervened}, đồng thuận: ${s.duocLamSang.roundAgreed} | Bản tin: ${s.duocLamSang.bulletinCount}`,
+            'Vấn đề tồn tại / Lý do': s.duocLamSang.issues,
+            'Giải pháp / Chỉ đạo của Chủ trì': s.duocLamSang.solution,
+        },
+        {
+            'TT': 4,
+            'Bộ phận': 'Thống kê (2 phút)',
+            'Người báo cáo': s.thongKe.reporter,
+            'Nội dung báo cáo': `Báo cáo định kỳ: ${s.thongKe.reportTiming} | HIS: ${s.thongKe.hisReconcile} (${s.thongKe.hisNote}) | Giá/BHYT: ${s.thongKe.catalogUpdate} | Kiểm kê: ${s.thongKe.inventoryNote}`,
+            'Vấn đề tồn tại / Lý do': s.thongKe.issues,
+            'Giải pháp / Chỉ đạo của Chủ trì': s.thongKe.solution,
+        },
+        {
+            'TT': 5,
+            'Bộ phận': 'Nhà thuốc bệnh viện (1 phút)',
+            'Người báo cáo': s.nhaThuoc.reporter,
+            'Nội dung báo cáo': `Phản hồi NB: ${s.nhaThuoc.customerFeedback} (${s.nhaThuoc.feedbackDetail}) | Bổ sung gấp: ${s.nhaThuoc.urgentItems} | Cận hạn <6T: ${s.nhaThuoc.nearExpiryItems} | HĐĐT: ${s.nhaThuoc.invoiceStatus}`,
+            'Vấn đề tồn tại / Lý do': s.nhaThuoc.issues,
+            'Giải pháp / Chỉ đạo của Chủ trì': s.nhaThuoc.solution,
+        },
+        {
+            'TT': 6,
+            'Bộ phận': 'Thực hiện 5S (1 phút)',
+            'Người báo cáo': s.namS.reporter,
+            'Nội dung báo cáo': `Kết quả: ${s.namS.result} ${s.namS.remindTarget ? '(' + s.namS.remindTarget + ')' : ''}`,
+            'Vấn đề tồn tại / Lý do': s.namS.issues,
+            'Giải pháp / Chỉ đạo của Chủ trì': s.namS.solution,
+        },
+        {
+            'TT': 7,
+            'Bộ phận': 'Công tác truyền thông (1 phút)',
+            'Người báo cáo': s.truyenThong.reporter,
+            'Nội dung báo cáo': `Số bài: ${s.truyenThong.postCount} (${s.truyenThong.topics}) | Tiến độ: ${s.truyenThong.scheduleStatus} | Kế hoạch tới: ${s.truyenThong.nextPlan}`,
+            'Vấn đề tồn tại / Lý do': s.truyenThong.issues,
+            'Giải pháp / Chỉ đạo của Chủ trì': s.truyenThong.solution,
+        },
+    ];
+
+    const closingRows = [
+        { 'Mục': 'B. Triển khai chỉ thị, nghị quyết cấp trên (5 phút)', 'Nội dung': p.partB },
+        { 'Mục': 'C. Ý kiến đề xuất các Dược sĩ (3 phút)', 'Nội dung': p.partC },
+        { 'Mục': 'III.1. Kết luận chung (3 phút)', 'Nội dung': p.conclusion.general },
+        { 'Mục': 'III.2. Khen thưởng', 'Nội dung': p.conclusion.rewards },
+        { 'Mục': 'III.3. Vi phạm', 'Nội dung': p.conclusion.violations },
+    ];
+
+    return { adminRows, routineRows, closingRows };
+}
+
+function exportBriefingSingle(id, format) {
+    const briefing = globalBriefings.find(b => String(b.id) === String(id));
+    if (!briefing) return showToast('Không tìm thấy biên bản để xuất!', 'warning');
+
+    const dateSlug = String(briefing.meetingDate || 'giao-ban').slice(0, 10);
+    const baseName = `BienBanGiaoBan_${dateSlug}_${briefing.id}`;
+
+    if (format === 'json') {
+        return exportJsonFile(`${baseName}.json`, briefing);
+    }
+
+    const docHtml = buildBriefingDocumentHtml(briefing);
+    if (format === 'doc') {
+        return exportWordHtmlFile(`${baseName}.doc`, briefing.title || 'Biên bản giao ban', docHtml);
+    }
+    if (format === 'html') {
+        return exportStandaloneHtmlFile(`${baseName}.html`, briefing.title || 'Biên bản giao ban', docHtml);
+    }
+    if (format === 'pdf') {
+        return openPrintPdfView(briefing.title || 'Biên bản giao ban', docHtml);
+    }
+
+    const { adminRows, routineRows, closingRows } = briefingToExportTables(briefing);
+    if (format === 'xlsx') {
+        return exportXlsxSheets(`${baseName}.xlsx`, [
+            { name: 'HanhChinh', rows: adminRows },
+            { name: 'BaoCaoThuongQuy', rows: routineRows },
+            { name: 'ChiThi_KetLuan', rows: closingRows },
+        ]);
+    }
+    if (format === 'csv') {
+        const headers = ['TT', 'Bộ phận', 'Người báo cáo', 'Nội dung báo cáo', 'Vấn đề tồn tại / Lý do', 'Giải pháp / Chỉ đạo của Chủ trì'];
+        const csvRows = routineRows.map(r => headers.map(h => r[h]));
+        return exportCsvFile(`${baseName}.csv`, headers, csvRows);
+    }
+}
+
+function exportBriefingsList(format) {
+    const list = getFilteredBriefings();
+    const stamp = new Date().toISOString().slice(0, 10);
+    const headers = ['STT', 'Mã biên bản', 'Ngày họp', 'Tiêu đề', 'Chủ trì', 'Thư ký', 'Trạng thái', 'Thời gian ký', 'Link Drive'];
+    const rows = list.map((b, idx) => [
+        idx + 1,
+        b.id || '',
+        formatBriefingDateVN(b.meetingDate),
+        b.title || '',
+        b.chairName || '',
+        b.secretaryName || '',
+        b.status === 'Signed' ? 'Đã ký & lưu Drive' : (b.status === 'PendingSign' ? 'Chờ Admin ký' : 'Bản nháp'),
+        b.signedAt || '',
+        b.driveFileUrl || '',
+    ]);
+
+    if (format === 'xlsx') {
+        return exportXlsxSheets(`DanhSach_BienBanGiaoBan_${stamp}.xlsx`, [
+            { name: 'BienBanGiaoBan', rows: rowsToObjectArray(headers, rows) },
+        ]);
+    }
+    if (format === 'csv') {
+        return exportCsvFile(`DanhSach_BienBanGiaoBan_${stamp}.csv`, headers, rows);
+    }
+    if (format === 'json') {
+        return exportJsonFile(`DanhSach_BienBanGiaoBan_${stamp}.json`, { exportedAt: new Date().toISOString(), items: list });
+    }
+    const bodyHtml = `
+        <h2 style="text-align:center">TỔNG HỢP BIÊN BẢN HỌP GIAO BAN KHOA DƯỢC - VT - TBYT</h2>
+        <p style="text-align:center;color:#475569">Ngày xuất: ${escB(new Date().toLocaleDateString('vi-VN'))} | Tổng số: ${rows.length} biên bản</p>
+        ${buildHtmlTable(headers, rows)}
+    `;
+    if (format === 'doc') {
+        return exportWordHtmlFile(`DanhSach_BienBanGiaoBan_${stamp}.doc`, 'Tổng hợp Biên bản Giao ban', bodyHtml);
+    }
+    if (format === 'pdf') {
+        return openPrintPdfView('Tổng hợp Biên bản Giao ban', bodyHtml);
+    }
+}

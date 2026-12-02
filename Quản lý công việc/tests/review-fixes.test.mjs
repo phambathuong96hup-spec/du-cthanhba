@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+
+const moduleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const tasksJsPath = path.join(moduleRoot, 'src', 'js', 'tasks.js');
+const kanbanJsPath = path.join(moduleRoot, 'src', 'js', 'kanban.js');
 
 function createElement(value = '') {
   return {
@@ -14,10 +20,6 @@ function createElement(value = '') {
     appendChild() {},
     addEventListener() {},
   };
-}
-
-function createSelect(value = '') {
-  return { ...createElement(value), options: [], appendChild(option) { this.options.push(option); } };
 }
 
 function createContext(extra = {}) {
@@ -112,7 +114,7 @@ function createContext(extra = {}) {
     ...extra,
   };
   vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync('public/webapp/quan-ly-cong-viec/js/tasks.js', 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(tasksJsPath, 'utf8'), sandbox);
   return { sandbox, elements };
 }
 
@@ -189,7 +191,7 @@ const rows = [
   });
   sandbox.getFilteredData = () => [rows[0]];
   vm.runInContext(`globalData = ${JSON.stringify(rows)}`, sandbox);
-  vm.runInContext(fs.readFileSync('public/webapp/quan-ly-cong-viec/js/kanban.js', 'utf8'), sandbox);
+  vm.runInContext(fs.readFileSync(kanbanJsPath, 'utf8'), sandbox);
   sandbox.renderKanban();
   sandbox.renderKanban();
 

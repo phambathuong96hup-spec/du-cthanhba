@@ -36,6 +36,9 @@ jobs:
       - name: Build equipment app into public
         run: npm run deploy:thiet-bi
 
+      - name: Test and build task management module into public
+        run: npm run test:cong-viec && npm run deploy:cong-viec
+
       - name: Build
         run: npm run build
 
