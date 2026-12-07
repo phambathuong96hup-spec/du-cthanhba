@@ -295,6 +295,41 @@ vm.runInContext(`
   assert.equal(vm.runInContext('signatureCanvasState.mode', sandbox), 'saved');
   assert.equal(JSON.parse(storageBacking.get('user')).signature.fileId, 'drv-1');
 
+  // Verify Drive thumbnail fallback when inline signatureDataUrl is omitted on legacy signed briefings
+  const driveOnlyBriefing = {
+    id: 'BB-DRV',
+    meetingDate: '2026-12-02',
+    title: 'Biên bản Drive-only',
+    status: 'Signed',
+    payload: sandbox.createEmptyBriefingPayload('2026-12-02'),
+    adminSignature: {
+      signedBy: 'Nguyễn Thị Hương Giang',
+      signedAtDisplay: '02/12/2026 09:00:00',
+      signatureFileId: 'driveSig123',
+      signatureFileUrl: 'https://drive.google.com/file/d/driveSig123/view',
+    },
+  };
+  const driveOnlyHtml = sandbox.buildBriefingDocumentHtml(driveOnlyBriefing);
+  assert.equal(
+    driveOnlyHtml.includes('https://drive.google.com/thumbnail?id=driveSig123&amp;sz=w400'),
+    true,
+    'Drive-only signed briefing should render Google Drive thumbnail fallback image'
+  );
+
+  // Verify live document signature preview inside signing modal
+  const origGetById = sandbox.document.getElementById;
+  const mockPreviewDiv = { innerHTML: '' };
+  const mockSignerInput = { value: 'Phạm Bá Thương' };
+  sandbox.document.getElementById = (elId) => {
+    if (elId === 'signBriefingDocPreview') return mockPreviewDiv;
+    if (elId === 'signBriefingSignerName') return mockSignerInput;
+    return origGetById(elId);
+  };
+  sandbox.updateSignModalDocPreview();
+  sandbox.document.getElementById = origGetById;
+  assert.equal(mockPreviewDiv.innerHTML.includes(mockSigUrl), true, 'Live sign modal preview must embed active signature');
+  assert.equal(mockPreviewDiv.innerHTML.includes('Phạm Bá Thương'), true, 'Live sign modal preview must show edited signer name');
+
   // Verify 1-click submitBriefingSignature sends useSavedSignature: true
   sandbox.apiFetch = async (action, body) => {
     apiCalls.push({ action, body });

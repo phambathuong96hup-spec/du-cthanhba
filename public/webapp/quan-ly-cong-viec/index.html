@@ -477,6 +477,9 @@
                                 <input type="text" id="briefingSearchInput" placeholder="Tìm theo ngày, tiêu đề, chủ trì, thư ký..." oninput="renderBriefings()">
                             </div>
                             <div class="task-command-actions">
+                                <button type="button" id="btnBriefingMySignature" class="btn btn-sm btn-outline-success btn-rounded admin-only" onclick="openMySignatureModal()" style="display:none">
+                                    <i class="bi bi-pen me-1"></i>Cài chữ ký Admin
+                                </button>
                                 <div class="dropdown">
                                     <button class="btn-outline-custom dropdown-toggle" type="button" data-bs-toggle="dropdown">
                                         <i class="bi bi-download"></i> Xuất danh sách
@@ -1083,7 +1086,7 @@
           <div class="col-lg-5">
             <div class="mb-3">
               <label class="form-label-custom">Họ tên Chủ trì ký duyệt</label>
-              <input type="text" class="form-control form-control-custom" id="signBriefingSignerName" value="Nguyễn Thị Hương Giang">
+              <input type="text" class="form-control form-control-custom" id="signBriefingSignerName" value="Nguyễn Thị Hương Giang" oninput="updateSignModalDocPreview()">
             </div>
 
             <div class="view-toggle-group mb-3 w-100">

@@ -58,20 +58,39 @@ function persistUserSession(userObj) {
 
 function updateMySignatureButton() {
     if (typeof document === 'undefined') return;
-    const btn = document.getElementById('btnMySignature');
-    if (!btn) return;
     const isAdmin = typeof isAdminUser === 'function' ? isAdminUser(currentUser) : false;
-    if (!currentUser || !isAdmin) {
-        btn.style.display = 'none';
-        return;
+    const hasSig = hasSavedAdminSignature(currentUser);
+
+    const btn = document.getElementById('btnMySignature');
+    if (btn) {
+        if (!currentUser || !isAdmin) {
+            btn.style.display = 'none';
+        } else {
+            btn.style.display = '';
+            if (hasSig) {
+                btn.className = 'btn btn-sm btn-outline-success w-100 admin-only';
+                btn.innerHTML = '<i class="bi bi-pen-fill me-1"></i>Chữ ký của tôi (Đã cài)';
+            } else {
+                btn.className = 'btn btn-sm btn-outline-warning text-dark w-100 admin-only';
+                btn.innerHTML = '<i class="bi bi-pen me-1"></i>Cài chữ ký của tôi';
+            }
+        }
     }
-    btn.style.display = '';
-    if (hasSavedAdminSignature(currentUser)) {
-        btn.className = 'btn btn-sm btn-outline-success w-100 admin-only';
-        btn.innerHTML = '<i class="bi bi-pen-fill me-1"></i>Chữ ký của tôi (Đã cài)';
-    } else {
-        btn.className = 'btn btn-sm btn-outline-warning text-dark w-100 admin-only';
-        btn.innerHTML = '<i class="bi bi-pen me-1"></i>Cài chữ ký của tôi';
+
+    const toolbarBtn = document.getElementById('btnBriefingMySignature');
+    if (toolbarBtn) {
+        if (!currentUser || !isAdmin) {
+            toolbarBtn.style.display = 'none';
+        } else {
+            toolbarBtn.style.display = '';
+            if (hasSig) {
+                toolbarBtn.className = 'btn btn-sm btn-outline-success btn-rounded admin-only';
+                toolbarBtn.innerHTML = '<i class="bi bi-pen-fill me-1"></i>Chữ ký Admin (Đã cài)';
+            } else {
+                toolbarBtn.className = 'btn btn-sm btn-outline-warning text-dark btn-rounded admin-only';
+                toolbarBtn.innerHTML = '<i class="bi bi-pen me-1"></i>Cài chữ ký Admin';
+            }
+        }
     }
 }
 

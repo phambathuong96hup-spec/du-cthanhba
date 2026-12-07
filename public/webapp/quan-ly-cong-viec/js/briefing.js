@@ -199,6 +199,27 @@ function jsBArg(value) {
     return escBAttr(JSON.stringify(String(value ?? '')));
 }
 
+function getBriefingModalInstance(id) {
+    if (typeof bootstrap === 'undefined' || !bootstrap.Modal) return null;
+    const el = document.getElementById(id);
+    if (!el) return null;
+    if (typeof bootstrap.Modal.getOrCreateInstance === 'function') {
+        return bootstrap.Modal.getOrCreateInstance(el);
+    }
+    return bootstrap.Modal.getInstance?.(el) || new bootstrap.Modal(el);
+}
+
+function showBriefingModal(id) {
+    getBriefingModalInstance(id)?.show();
+}
+
+function hideBriefingModal(id) {
+    if (typeof bootstrap === 'undefined' || !bootstrap.Modal) return;
+    const el = document.getElementById(id);
+    if (!el) return;
+    bootstrap.Modal.getInstance?.(el)?.hide();
+}
+
 function formatBriefingDateVN(isoDate) {
     if (!isoDate) return '………/………/20……';
     const parts = String(isoDate).trim().slice(0, 10).split('-');
@@ -415,8 +436,16 @@ function buildBriefingDocumentHtml(briefing) {
             ? sigMeta.signatureDataUrl
             : '';
         const sigLink = typeof safeExternalUrl === 'function' ? safeExternalUrl(sigMeta.signatureFileUrl) : '';
+        const driveThumbUrl = sigMeta.signatureFileId
+            ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(sigMeta.signatureFileId)}&sz=w400`
+            : '';
         if (inlineImg) {
             sigVisualHtml = `<img class="sig-img" src="${escBAttr(inlineImg)}" alt="Chữ ký Chủ trì"/>`;
+        } else if (driveThumbUrl) {
+            sigVisualHtml = `<img class="sig-img" src="${escBAttr(driveThumbUrl)}" alt="Chữ ký Chủ trì" onerror="this.style.display='none'"/>`;
+            if (sigLink) {
+                sigVisualHtml += `<div style="font-size:8.5pt"><a href="${escBAttr(sigLink)}" target="_blank" rel="noopener noreferrer">Xem file chữ ký gốc</a></div>`;
+            }
         } else if (sigLink) {
             sigVisualHtml = `<div style="margin:12px 0;font-size:9.5pt;color:#059669"><b>[Đã ký điện tử]</b> <a href="${escBAttr(sigLink)}" target="_blank" rel="noopener noreferrer">Xem chữ ký</a></div>`;
         }
@@ -691,7 +720,7 @@ function openBriefingEditor(id = null) {
     };
 
     renderBriefingEditorForm();
-    new bootstrap.Modal(document.getElementById('briefingEditorModal')).show();
+    showBriefingModal('briefingEditorModal');
 }
 
 function cloneBriefing(id) {
@@ -710,7 +739,7 @@ function cloneBriefing(id) {
     };
 
     renderBriefingEditorForm();
-    new bootstrap.Modal(document.getElementById('briefingEditorModal')).show();
+    showBriefingModal('briefingEditorModal');
     showToast('Đã tạo bản nháp mới kế thừa thông tin nhân sự từ kỳ trước.', 'primary');
 }
 
@@ -1293,14 +1322,21 @@ async function saveBriefingForm(targetStatus = 'Draft', openSignAfter = false) {
                 title: saved.title,
                 payload: mergeBriefingPayload(saved.payload, saved.meetingDate),
             };
+            const existIdx = globalBriefings.findIndex(b => String(b.id) === String(saved.id));
+            if (existIdx >= 0) globalBriefings[existIdx] = saved;
+            else globalBriefings.unshift(saved);
+            renderBriefings();
         }
 
         showToast(res.message || 'Đã lưu biên bản!', 'success');
-        bootstrap.Modal.getInstance(document.getElementById('briefingEditorModal'))?.hide();
+        hideBriefingModal('briefingEditorModal');
         await loadBriefings(true);
 
         if (openSignAfter && saved?.id) {
-            openBriefingSignModal(saved.id);
+            if (!globalBriefings.some(b => String(b.id) === String(saved.id))) {
+                globalBriefings.unshift(saved);
+            }
+            setTimeout(() => openBriefingSignModal(saved.id), 280);
         }
     } catch (err) {
         showToast('Lỗi: ' + err.message, 'danger');
@@ -1351,16 +1387,16 @@ function openBriefingPreview(id) {
         `;
     }
 
-    new bootstrap.Modal(document.getElementById('briefingPreviewModal')).show();
+    showBriefingModal('briefingPreviewModal');
 }
 
 function switchPreviewToEditor(id) {
-    bootstrap.Modal.getInstance(document.getElementById('briefingPreviewModal'))?.hide();
+    hideBriefingModal('briefingPreviewModal');
     setTimeout(() => openBriefingEditor(id), 300);
 }
 
 function switchPreviewToSign(id) {
-    bootstrap.Modal.getInstance(document.getElementById('briefingPreviewModal'))?.hide();
+    hideBriefingModal('briefingPreviewModal');
     setTimeout(() => openBriefingSignModal(id), 300);
 }
 
@@ -1382,6 +1418,7 @@ function initSignaturePad() {
 
     const getPos = (e) => {
         const rect = canvas.getBoundingClientRect();
+        if (!rect.width || !rect.height) return { x: 0, y: 0 };
         const scaleX = canvas.width / rect.width;
         const scaleY = canvas.height / rect.height;
         return {
@@ -1392,7 +1429,9 @@ function initSignaturePad() {
 
     canvas.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        canvas.setPointerCapture(e.pointerId);
+        if (typeof canvas.setPointerCapture === 'function') {
+            try { canvas.setPointerCapture(e.pointerId); } catch { }
+        }
         const pos = getPos(e);
         signatureCanvasState.drawing = true;
         signatureCanvasState.hasStroke = true;
@@ -1412,6 +1451,7 @@ function initSignaturePad() {
         if (!signatureCanvasState.drawing) return;
         signatureCanvasState.drawing = false;
         ctx.closePath();
+        updateSignModalDocPreview();
     };
 
     canvas.addEventListener('pointerup', stopDraw);
@@ -1423,6 +1463,7 @@ function clearSignaturePad() {
     if (!canvas || !ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     signatureCanvasState.hasStroke = false;
+    updateSignModalDocPreview();
 }
 
 function getSavedAdminSignatureKey() {
@@ -1535,6 +1576,51 @@ function updateBriefingSignSubmitButton() {
     }
 }
 
+function getCurrentModalSignaturePreviewData() {
+    if (signatureCanvasState.mode === 'saved') {
+        const info = getActiveSavedAdminSignature();
+        return { available: info.available, dataUrl: info.dataUrl || '', fileId: info.fileId || '', fileUrl: info.fileUrl || '' };
+    }
+    if (signatureCanvasState.mode === 'upload') {
+        const url = signatureCanvasState.uploadedDataUrl || '';
+        return { available: !!url, dataUrl: url, fileId: '', fileUrl: '' };
+    }
+    if (signatureCanvasState.hasStroke && signatureCanvasState.canvas) {
+        try {
+            const url = signatureCanvasState.canvas.toDataURL('image/png');
+            return { available: !!url, dataUrl: url, fileId: '', fileUrl: '' };
+        } catch {
+            return { available: false, dataUrl: '', fileId: '', fileUrl: '' };
+        }
+    }
+    return { available: false, dataUrl: '', fileId: '', fileUrl: '' };
+}
+
+function updateSignModalDocPreview() {
+    const previewEl = document.getElementById('signBriefingDocPreview');
+    if (!previewEl || !signatureCanvasState.signingId) return;
+    const briefing = globalBriefings.find(b => String(b.id) === String(signatureCanvasState.signingId));
+    if (!briefing) return;
+
+    const signerName = (document.getElementById('signBriefingSignerName')?.value || '').trim()
+        || currentUser?.name
+        || briefing.chairName
+        || 'Nguyễn Thị Hương Giang';
+    const sigPreview = getCurrentModalSignaturePreviewData();
+    const previewCopy = Object.assign({}, briefing, {
+        adminSignature: sigPreview.available
+            ? {
+                signedBy: signerName,
+                signedAtDisplay: 'Xem trước trước khi xác nhận',
+                signatureDataUrl: sigPreview.dataUrl,
+                signatureFileId: sigPreview.fileId,
+                signatureFileUrl: sigPreview.fileUrl,
+            }
+            : null,
+    });
+    previewEl.innerHTML = buildBriefingDocumentHtml(previewCopy);
+}
+
 function switchSignatureMode(mode) {
     const normalizedMode = mode === 'draw' ? 'draw' : (mode === 'upload' ? 'upload' : 'saved');
     signatureCanvasState.mode = normalizedMode;
@@ -1557,6 +1643,7 @@ function switchSignatureMode(mode) {
         renderSavedSignaturePane();
     }
     updateBriefingSignSubmitButton();
+    updateSignModalDocPreview();
 }
 
 function renderSignatureUploadPreview(dataUrl) {
@@ -1576,31 +1663,93 @@ function renderSignatureUploadPreview(dataUrl) {
 }
 
 function processLoadedSignatureImage(imgObj, removeWhiteBg = true) {
-    const maxW = 460;
-    const maxH = 170;
-    const ratio = Math.min(maxW / (imgObj.width || maxW), maxH / (imgObj.height || maxH), 1);
-    const w = Math.max(1, Math.round((imgObj.width || maxW) * ratio));
-    const h = Math.max(1, Math.round((imgObj.height || maxH) * ratio));
+    const workMaxW = 420;
+    const workMaxH = 160;
+    const srcW = imgObj.naturalWidth || imgObj.width || workMaxW;
+    const srcH = imgObj.naturalHeight || imgObj.height || workMaxH;
+    const ratio = Math.min(workMaxW / srcW, workMaxH / srcH, 1);
+    const w = Math.max(1, Math.round(srcW * ratio));
+    const h = Math.max(1, Math.round(srcH * ratio));
 
-    const tmpCanvas = document.createElement('canvas');
-    tmpCanvas.width = w;
-    tmpCanvas.height = h;
-    const ctx = tmpCanvas.getContext('2d');
-    ctx.clearRect(0, 0, w, h);
-    ctx.drawImage(imgObj, 0, 0, w, h);
+    const workCanvas = document.createElement('canvas');
+    workCanvas.width = w;
+    workCanvas.height = h;
+    const workCtx = workCanvas.getContext('2d');
+    workCtx.clearRect(0, 0, w, h);
+    workCtx.drawImage(imgObj, 0, 0, w, h);
 
-    if (removeWhiteBg) {
-        const imgData = ctx.getImageData(0, 0, w, h);
+    let cropX = 0;
+    let cropY = 0;
+    let cropW = w;
+    let cropH = h;
+
+    if (removeWhiteBg && typeof workCtx.getImageData === 'function') {
+        const imgData = workCtx.getImageData(0, 0, w, h);
         const data = imgData.data;
-        for (let i = 0; i < data.length; i += 4) {
-            if (data[i] > 225 && data[i + 1] > 225 && data[i + 2] > 225 && data[i + 3] > 0) {
-                data[i + 3] = 0;
+        let minX = w;
+        let minY = h;
+        let maxX = -1;
+        let maxY = -1;
+
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                const idx = (y * w + x) * 4;
+                const a = data[idx + 3];
+                if (a === 0) continue;
+                const r = data[idx];
+                const g = data[idx + 1];
+                const b = data[idx + 2];
+                const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+
+                if (lum > 205 && chroma < 34) {
+                    data[idx + 3] = 0;
+                } else if (lum > 180 && chroma < 28) {
+                    data[idx + 3] = Math.round(a * ((205 - lum) / 25));
+                }
+
+                if (data[idx + 3] > 20) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
             }
         }
-        ctx.putImageData(imgData, 0, 0);
+        workCtx.putImageData(imgData, 0, 0);
+
+        if (maxX >= minX && maxY >= minY) {
+            const pad = 8;
+            cropX = Math.max(0, minX - pad);
+            cropY = Math.max(0, minY - pad);
+            cropW = Math.min(w - cropX, (maxX - minX + 1) + pad * 2);
+            cropH = Math.min(h - cropY, (maxY - minY + 1) + pad * 2);
+        }
     }
 
-    return tmpCanvas.toDataURL('image/png');
+    const outMaxW = 340;
+    const outMaxH = 125;
+    let scale = Math.min(outMaxW / cropW, outMaxH / cropH, 1);
+    const MAX_INLINE_DATAURL_CHARS = 34000;
+    let resultDataUrl = '';
+
+    for (let attempt = 0; attempt < 5; attempt++) {
+        const outW = Math.max(1, Math.round(cropW * scale));
+        const outH = Math.max(1, Math.round(cropH * scale));
+        const outCanvas = document.createElement('canvas');
+        outCanvas.width = outW;
+        outCanvas.height = outH;
+        const outCtx = outCanvas.getContext('2d');
+        outCtx.clearRect(0, 0, outW, outH);
+        outCtx.drawImage(workCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+        resultDataUrl = outCanvas.toDataURL('image/png');
+        if (resultDataUrl.length <= MAX_INLINE_DATAURL_CHARS || outW <= 140) {
+            break;
+        }
+        scale *= 0.82;
+    }
+
+    return resultDataUrl;
 }
 
 function readSignatureFileAsProcessedDataUrl(file, removeWhiteBg, onSuccess, onError) {
@@ -1635,6 +1784,7 @@ function handleSignatureImageUpload(input) {
         signatureCanvasState.rawUploadImage = img;
         signatureCanvasState.uploadedDataUrl = processed;
         renderSignatureUploadPreview(processed);
+        updateSignModalDocPreview();
         showToast('Đã tải ảnh chữ ký sẵn sàng sử dụng!', 'success');
     });
 }
@@ -1645,6 +1795,7 @@ function reprocessUploadedSignatureBg() {
     const processed = processLoadedSignatureImage(signatureCanvasState.rawUploadImage, removeBg);
     signatureCanvasState.uploadedDataUrl = processed;
     renderSignatureUploadPreview(processed);
+    updateSignModalDocPreview();
 }
 
 function clearUploadedSignature() {
@@ -1653,6 +1804,7 @@ function clearUploadedSignature() {
     const fileInput = document.getElementById('signSignatureImageInput');
     if (fileInput) fileInput.value = '';
     renderSignatureUploadPreview('');
+    updateSignModalDocPreview();
 }
 
 /* ── Cài đặt Chữ ký mặc định của Admin (#mySignatureModal) ── */
@@ -1675,10 +1827,21 @@ function renderMySignatureModalPreview() {
                 ? 'Ảnh mới vừa chọn — bấm "Lưu chữ ký lên hệ thống" để hoàn tất.'
                 : (savedInfo.updatedAt ? `Đang lưu trên hệ thống (Cập nhật: ${savedInfo.updatedAt})` : 'Chữ ký đang áp dụng cho tài khoản của bạn.');
         }
+    } else if (savedInfo.available) {
+        img.src = '';
+        box.classList.add('d-none');
+        if (empty) {
+            empty.classList.remove('d-none');
+            empty.innerHTML = '<i class="bi bi-cloud-check fs-3 d-block mb-1 text-success"></i>Tài khoản đã có chữ ký lưu trên Google Drive. Tải ảnh mới nếu muốn thay đổi hoặc bấm Xóa.';
+        }
+        if (metaEl) metaEl.textContent = '';
     } else {
         img.src = '';
         box.classList.add('d-none');
-        if (empty) empty.classList.remove('d-none');
+        if (empty) {
+            empty.classList.remove('d-none');
+            empty.innerHTML = '<i class="bi bi-pen fs-3 d-block mb-1 opacity-50"></i>Chưa có chữ ký mặc định trên tài khoản. Hãy tải ảnh chữ ký của bạn lên để lưu.';
+        }
         if (metaEl) metaEl.textContent = '';
     }
     if (delBtn) delBtn.classList.toggle('d-none', !savedInfo.available);
@@ -1690,8 +1853,8 @@ function openMySignatureModal(fromSignModal = false) {
     }
 
     mySignatureModalState.returnToSignId = fromSignModal ? signatureCanvasState.signingId : null;
-    if (fromSignModal && typeof bootstrap !== 'undefined') {
-        bootstrap.Modal.getInstance(document.getElementById('briefingSignModal'))?.hide();
+    if (fromSignModal) {
+        hideBriefingModal('briefingSignModal');
     }
 
     const ownerEl = document.getElementById('mySigOwnerName');
@@ -1706,7 +1869,17 @@ function openMySignatureModal(fromSignModal = false) {
 
     const modalEl = document.getElementById('mySignatureModal');
     if (modalEl && typeof bootstrap !== 'undefined') {
-        setTimeout(() => new bootstrap.Modal(modalEl).show(), fromSignModal ? 220 : 0);
+        if (fromSignModal && typeof modalEl.addEventListener === 'function') {
+            const onModalHidden = () => {
+                const pendingReturnId = mySignatureModalState.returnToSignId;
+                mySignatureModalState.returnToSignId = null;
+                if (pendingReturnId) {
+                    setTimeout(() => openBriefingSignModal(pendingReturnId), 180);
+                }
+            };
+            modalEl.addEventListener('hidden.bs.modal', onModalHidden, { once: true });
+        }
+        setTimeout(() => showBriefingModal('mySignatureModal'), fromSignModal ? 260 : 0);
     }
 }
 
@@ -1728,6 +1901,12 @@ function reprocessMySignatureBg() {
     renderMySignatureModalPreview();
 }
 
+function handlePossibleExpiredSession(res) {
+    if (res && res.sessionExpired) {
+        if (typeof showLoginModal === 'function') showLoginModal();
+    }
+}
+
 async function saveAdminDefaultSignatureRequest(signatureDataUrl) {
     const res = await apiFetch('save_my_signature', {
         ...getAuthPayload(),
@@ -1737,6 +1916,7 @@ async function saveAdminDefaultSignatureRequest(signatureDataUrl) {
         throw new Error('Backend Apps Script chưa deploy action save_my_signature.');
     }
     if (res?.status === 'error') {
+        handlePossibleExpiredSession(res);
         throw new Error(res.message || 'Không thể lưu chữ ký mặc định');
     }
     const sigMeta = res?.signature
@@ -1762,9 +1942,7 @@ async function saveMySignatureToServer() {
         showToast('Đã lưu chữ ký mặc định lên tài khoản Admin!', 'success');
         const returnId = mySignatureModalState.returnToSignId;
         mySignatureModalState.returnToSignId = null;
-        if (typeof bootstrap !== 'undefined') {
-            bootstrap.Modal.getInstance(document.getElementById('mySignatureModal'))?.hide();
-        }
+        hideBriefingModal('mySignatureModal');
         if (returnId) {
             setTimeout(() => openBriefingSignModal(returnId), 260);
         }
@@ -1785,7 +1963,10 @@ async function deleteMySignatureFromServer() {
     if (btn && typeof setBtnLoading === 'function') setBtnLoading(btn, true);
     try {
         const res = await apiFetch('delete_my_signature', getAuthPayload());
-        if (res?.status === 'error') throw new Error(res.message || 'Không thể xóa chữ ký');
+        if (res?.status === 'error') {
+            handlePossibleExpiredSession(res);
+            throw new Error(res.message || 'Không thể xóa chữ ký');
+        }
         updateCurrentUserSignatureState(null);
         mySignatureModalState.rawImage = null;
         mySignatureModalState.draftDataUrl = '';
@@ -1813,17 +1994,13 @@ function openBriefingSignModal(id) {
 
     signatureCanvasState.signingId = id;
     const infoEl = document.getElementById('signBriefingSummary');
-    const previewEl = document.getElementById('signBriefingDocPreview');
     const signerInput = document.getElementById('signBriefingSignerName');
 
     if (infoEl) {
         infoEl.innerHTML = `<strong>${escB(briefing.title)}</strong> &bull; Ngày họp: <b>${escB(formatBriefingDateVN(briefing.meetingDate))}</b> &bull; Thư ký: ${escB(briefing.secretaryName || '—')}`;
     }
-    if (previewEl) {
-        previewEl.innerHTML = buildBriefingDocumentHtml(briefing);
-    }
     if (signerInput) {
-        signerInput.value = briefing.chairName || currentUser?.name || 'Nguyễn Thị Hương Giang';
+        signerInput.value = currentUser?.name || briefing.chairName || 'Nguyễn Thị Hương Giang';
     }
 
     initSignaturePad();
@@ -1838,8 +2015,9 @@ function openBriefingSignModal(id) {
     const savedInfo = getActiveSavedAdminSignature();
     renderSavedSignaturePane();
     switchSignatureMode(savedInfo.available ? 'saved' : 'upload');
+    updateSignModalDocPreview();
 
-    new bootstrap.Modal(document.getElementById('briefingSignModal')).show();
+    showBriefingModal('briefingSignModal');
 }
 
 async function submitBriefingSignature() {
@@ -1885,8 +2063,11 @@ async function submitBriefingSignature() {
         if (shouldSaveAsDefault && signatureDataUrl) {
             try {
                 await saveAdminDefaultSignatureRequest(signatureDataUrl);
-            } catch (_syncErr) {
+            } catch (syncErr) {
                 updateCurrentUserSignatureState({ dataUrl: signatureDataUrl });
+                if (syncErr && !String(syncErr.message || '').includes('Action not found')) {
+                    showToast('Lưu ý: chưa đồng bộ được chữ ký mặc định lên server (' + syncErr.message + '), vẫn tiếp tục ký biên bản.', 'warning');
+                }
             }
         }
 
@@ -1902,13 +2083,26 @@ async function submitBriefingSignature() {
         if (res?.message === 'Action not found') {
             throw new Error('Backend Apps Script chưa deploy action sign_briefing.');
         }
-        if (res.status === 'error') throw new Error(res.message || 'Không thể ký duyệt biên bản');
+        if (res.status === 'error') {
+            handlePossibleExpiredSession(res);
+            throw new Error(res.message || 'Không thể ký duyệt biên bản');
+        }
+
+        if (res.briefing?.id) {
+            const existIdx = globalBriefings.findIndex(b => String(b.id) === String(res.briefing.id));
+            if (existIdx >= 0) globalBriefings[existIdx] = res.briefing;
+            else globalBriefings.unshift(res.briefing);
+            renderBriefings();
+        }
 
         showToast(res.message || 'Đã ký online và lưu biên bản lên Google Drive!', 'success');
-        bootstrap.Modal.getInstance(document.getElementById('briefingSignModal'))?.hide();
+        hideBriefingModal('briefingSignModal');
         await loadBriefings(true);
         if (res.briefing?.id) {
-            openBriefingPreview(res.briefing.id);
+            if (!globalBriefings.some(b => String(b.id) === String(res.briefing.id))) {
+                globalBriefings.unshift(res.briefing);
+            }
+            setTimeout(() => openBriefingPreview(res.briefing.id), 280);
         }
     } catch (err) {
         showToast('Lỗi khi ký: ' + err.message, 'danger');

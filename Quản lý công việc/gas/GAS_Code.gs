@@ -486,38 +486,39 @@ function doPost(e) {
     // QUẢN LÝ THÀNH VIÊN / NHÂN SỰ (Users Sheet, Admin-only)
     // ======================================================
     if (action == 'read_users') {
-      if (!isAdminRequest_(ss, postData)) return responseJSON({ status: 'error', message: '⛔ Chỉ Admin mới có quyền xem danh sách tài khoản!' });
+      var authRead = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền xem danh sách tài khoản!');
+      if (authRead.error) return authRead.error;
       return readUsersAdmin_(ss);
     }
 
     if (action == 'add_user') {
-      if (!isAdminRequest_(ss, postData)) return responseJSON({ status: 'error', message: '⛔ Chỉ Admin mới có quyền thêm thành viên!' });
-      var creator = getSessionUser_(postData);
-      return addUserAdmin_(ss, postData, creator);
+      var authAdd = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền thêm thành viên!');
+      if (authAdd.error) return authAdd.error;
+      return addUserAdmin_(ss, postData, authAdd.user);
     }
 
     if (action == 'update_user') {
-      if (!isAdminRequest_(ss, postData)) return responseJSON({ status: 'error', message: '⛔ Chỉ Admin mới có quyền sửa thành viên!' });
-      var updater = getSessionUser_(postData);
-      return updateUserAdmin_(ss, postData, updater);
+      var authUpd = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền sửa thành viên!');
+      if (authUpd.error) return authUpd.error;
+      return updateUserAdmin_(ss, postData, authUpd.user);
     }
 
     if (action == 'delete_user') {
-      if (!isAdminRequest_(ss, postData)) return responseJSON({ status: 'error', message: '⛔ Chỉ Admin mới có quyền xóa thành viên!' });
-      var deleter = getSessionUser_(postData);
-      return deleteUserAdmin_(ss, postData, deleter);
+      var authDel = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền xóa thành viên!');
+      if (authDel.error) return authDel.error;
+      return deleteUserAdmin_(ss, postData, authDel.user);
     }
 
     if (action == 'save_my_signature') {
-      if (!isAdminRequest_(ss, postData)) return responseJSON({ status: 'error', message: '⛔ Chỉ Admin mới có quyền lưu chữ ký duyệt!' });
-      var sigOwner = getSessionUser_(postData);
-      return saveMySignature_(ss, postData, sigOwner);
+      var authSigSave = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền lưu chữ ký duyệt!');
+      if (authSigSave.error) return authSigSave.error;
+      return saveMySignature_(ss, postData, authSigSave.user);
     }
 
     if (action == 'delete_my_signature') {
-      if (!isAdminRequest_(ss, postData)) return responseJSON({ status: 'error', message: '⛔ Chỉ Admin mới có quyền xóa chữ ký!' });
-      var sigDeleter = getSessionUser_(postData);
-      return deleteMySignature_(ss, sigDeleter);
+      var authSigDel = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền xóa chữ ký!');
+      if (authSigDel.error) return authSigDel.error;
+      return deleteMySignature_(ss, authSigDel.user);
     }
 
     // ======================================================
@@ -525,28 +526,25 @@ function doPost(e) {
     // ======================================================
     if (action == 'read_briefings') {
       var briefReader = getSessionUser_(postData);
-      if (!briefReader) return responseJSON({ status: 'error', message: 'Vui lòng đăng nhập để xem biên bản giao ban!' });
+      if (!briefReader) return responseJSON({ status: 'error', sessionExpired: true, message: 'Phiên đăng nhập đã hết hạn hoặc chưa đăng nhập. Vui lòng đăng nhập lại!' });
       return readBriefings_(ss);
     }
 
     if (action == 'save_briefing') {
       var briefEditor = getSessionUser_(postData);
-      if (!briefEditor) return responseJSON({ status: 'error', message: 'Vui lòng đăng nhập để lưu biên bản!' });
+      if (!briefEditor) return responseJSON({ status: 'error', sessionExpired: true, message: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại để lưu biên bản!' });
       return saveBriefing_(ss, postData, briefEditor);
     }
 
     if (action == 'sign_briefing') {
-      if (!isAdminRequest_(ss, postData)) {
-        return responseJSON({ status: 'error', message: '⛔ Chỉ Admin mới có quyền ký duyệt biên bản giao ban!' });
-      }
-      var adminSigner = getSessionUser_(postData);
-      return signBriefing_(ss, postData, adminSigner);
+      var authSign = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền ký duyệt biên bản giao ban!');
+      if (authSign.error) return authSign.error;
+      return signBriefing_(ss, postData, authSign.user);
     }
 
     if (action == 'delete_briefing') {
-      if (!isAdminRequest_(ss, postData)) {
-        return responseJSON({ status: 'error', message: '⛔ Chỉ Admin mới có quyền xóa biên bản!' });
-      }
+      var authBriefDel = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền xóa biên bản!');
+      if (authBriefDel.error) return authBriefDel.error;
       return deleteBriefing_(ss, postData);
     }
 
@@ -949,7 +947,7 @@ function buildBriefingPdfHtml_(briefing, sigDataUrl, sigMeta) {
     '<table class="noborder" style="margin-top:16px"><tr>' +
     '<td style="width:50%;text-align:center"><b>Thư ký</b><br><i>(Ký, ghi rõ họ tên)</i><br><br><br><br><b>' + escapeHtml_(adm.secretaryName || briefing.secretaryName) + '</b></td>' +
     '<td style="width:50%;text-align:center"><b>Chủ trì</b><br><i>(Đã ký xác thực điện tử lúc ' + escapeHtml_(sigMeta.signedAtDisplay || '') + ')</i>' +
-    '<img class="sig-img" src="' + sigDataUrl + '" alt="Chữ ký Chủ trì"/>' +
+    '<img class="sig-img" src="' + sigDataUrl + '" alt="Chữ ký Chủ trì" style="height:68px;max-width:210px;width:auto;display:block;margin:6px auto"/>' +
     '<b>' + escapeHtml_(sigMeta.signedBy || adm.chairName || briefing.chairName) + '</b></td>' +
     '</tr></table>' +
     '</body></html>';
@@ -1521,9 +1519,31 @@ function getSessionUser_(postData) {
   }
 }
 
+function isAdminRole_(role) {
+  var r = String(role || '').trim().toLowerCase();
+  return r === 'admin' || r.indexOf('admin') !== -1;
+}
+
 function isAdminRequest_(ss, postData) {
   var user = getSessionUser_(postData);
-  return !!user && String(user.role || '').trim() === 'Admin';
+  return !!user && isAdminRole_(user.role);
+}
+
+function requireAdminSession_(postData, deniedMsg) {
+  var user = getSessionUser_(postData);
+  if (!user) {
+    return {
+      error: responseJSON({
+        status: 'error',
+        sessionExpired: true,
+        message: 'Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại!'
+      })
+    };
+  }
+  if (!isAdminRole_(user.role)) {
+    return { error: responseJSON({ status: 'error', message: deniedMsg || '⛔ Chỉ Admin mới có quyền thực hiện thao tác này!' }) };
+  }
+  return { user: user };
 }
 
 function isUserIdentityRequest_(postData) {

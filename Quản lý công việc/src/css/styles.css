@@ -1665,6 +1665,15 @@ input[type="range"]::-webkit-slider-thumb:hover {
     font-weight: 700;
 }
 
+.briefing-doc-paper .sig-img {
+    max-height: 78px;
+    max-width: 220px;
+    width: auto;
+    display: block;
+    margin: 6px auto;
+    object-fit: contain;
+}
+
 .signature-pad-wrap {
     border: 2px dashed var(--border-color);
     border-radius: 14px;
