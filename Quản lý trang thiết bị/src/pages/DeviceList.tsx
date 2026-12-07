@@ -75,7 +75,7 @@ const DeviceList: React.FC = () => {
     const deptMatch = departmentFilter === 'all' || device.department === departmentFilter;
     
     const isBroken = String(device['Hiện trạng thực tế'] || '').toLowerCase().includes('hỏng') || String(device['Hiện trạng thực tế'] || '').toLowerCase().includes('sửa chữa');
-    let statusMatch = statusFilter === 'all' || (statusFilter === 'good' ? !isBroken : isBroken);
+    const statusMatch = statusFilter === 'all' || (statusFilter === 'good' ? !isBroken : isBroken);
     
     // Quick filter chips
     let quickMatch = true;
@@ -181,7 +181,7 @@ const DeviceList: React.FC = () => {
   return (
     <div className="device-list-page">
       <div className="page-header">
-        <h1 className="page-title">Danh sách Trang thiết bị</h1>
+        <h1 className="page-title">Danh sách trang thiết bị</h1>
         <div className="action-buttons">
           <Button variant="secondary" icon={<Download size={18} />} onClick={handleExportCsv}>Xuất CSV</Button>
           <Button variant="secondary" icon={<Printer size={18} />} onClick={handlePrintBulkQR}>In QR hàng loạt</Button>
@@ -209,8 +209,8 @@ const DeviceList: React.FC = () => {
         <Card className="stat-card warning-gradient">
           <div className="stat-icon-wrapper"><AlertTriangle size={28} /></div>
           <div className="stat-content">
-            <h3>{devices.filter(d => String(d['Hiện trạng thực tế']).toLowerCase().includes('sửa chữa') || String(d['Hiện trạng thực tế']).toLowerCase().includes('hỏng')).length}</h3>
-            <p>Đang sửa chữa / Báo hỏng</p>
+            <h3>{devices.filter(d => { const s = d.status.toLowerCase(); return s.includes('sửa chữa') || s.includes('hỏng'); }).length}</h3>
+            <p>Đang sửa chữa / báo hỏng</p>
           </div>
         </Card>
       </div>

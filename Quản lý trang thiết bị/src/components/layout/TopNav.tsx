@@ -130,9 +130,9 @@ const TopNav: React.FC<TopNavProps> = ({ toggleSidebar }) => {
     }
   });
 
-  const getDeviceName = (deviceId: string) => {
+  const getDeviceName = useCallback((deviceId: string) => {
     return devices.find(d => d.id === deviceId)?.name || deviceId;
-  };
+  }, [devices]);
 
   const notificationItems = useMemo((): NotificationItem[] => {
     if (!isAuthenticated) return [];
@@ -150,7 +150,7 @@ const TopNav: React.FC<TopNavProps> = ({ toggleSidebar }) => {
             message: `Thiết bị ${getDeviceName(rep.deviceId)} báo lỗi: "${rep.description}" bởi ${rep.userName}`,
             time: 'Đang chờ duyệt',
             type: 'repair',
-            link: '/admin-repairs',
+            link: '/tracking',
           });
         }
       });
@@ -203,7 +203,7 @@ const TopNav: React.FC<TopNavProps> = ({ toggleSidebar }) => {
     }
 
     return list;
-  }, [repairs, transfers, devices, isAuthenticated, role, name, email, department]);
+  }, [repairs, transfers, isAuthenticated, role, name, email, department, getDeviceName]);
 
   const unreadCount = useMemo(() => {
     return notificationItems.filter(item => !readIds.includes(item.id)).length;

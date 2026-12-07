@@ -4,7 +4,7 @@ import {
   CheckCircle, XCircle, Download, FileText, Loader2, RefreshCw, Wrench, Search, X
 } from 'lucide-react';
 import { Card, CardBody, Button, Input, Table, TableHead, TableBody, TableRow, TableHeader, TableCell, Badge, useToast, FileUploader, Modal } from '../components/ui';
-import { reportRepair, approveRepair, type DeviceData, type RepairData } from '../services/api';
+import { reportRepair, approveRepair, type RepairData } from '../services/api';
 import { useDevices } from '../hooks/useDevices';
 import { useRepairs } from '../hooks/useRepairs';
 import { useAuth } from '../authContext';
@@ -12,7 +12,7 @@ import { exportCsv } from '../utils/exportCsv';
 import { Html5QrcodeScanner } from 'html5-qrcode';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
-import { matchSmartSearch } from '../utils/stringUtils';
+import { removeVietnameseTones, matchSmartSearch } from '../utils/stringUtils';
 import './RepairRequest.css';
 import { repairStatusText, getRepairStatusVariant } from '../utils/statusUtils';
 
@@ -116,7 +116,7 @@ const RepairRequest: React.FC<RepairRequestProps> = ({ defaultTab = 'requests' }
     
     // 1. Smart Search (multi-keyword, diacritics-insensitive matching ID, name, description, status)
     if (searchQuery.trim() !== '') {
-      list = list.filter(r => matchSmartSearch(r, ['deviceId', 'userName', 'description', 'status', 'userEmail'], searchQuery));
+      list = list.filter(r => matchSmartSearch(r as unknown as Record<string, unknown>, ['deviceId', 'userName', 'description', 'status', 'userEmail'], searchQuery));
     }
     
     // 2. Status filter
@@ -182,7 +182,7 @@ const RepairRequest: React.FC<RepairRequestProps> = ({ defaultTab = 'requests' }
         scanner.clear().catch(e => console.error("Scanner clear fail", e));
       };
     }
-  }, [isScanning]);
+  }, [isScanning, toast]);
 
   // ===== Submit repair =====
   const handleSubmit = async (e: React.FormEvent) => {
@@ -202,7 +202,7 @@ const RepairRequest: React.FC<RepairRequestProps> = ({ defaultTab = 'requests' }
         imageContent = await readFileAsBase64(selectedFile);
         imageName = selectedFile.name;
         imageMimeType = selectedFile.type;
-      } catch (err) {
+      } catch {
         toast.error('Lỗi khi đọc file đính kèm.');
         setIsSubmitting(false);
         return;
@@ -234,9 +234,29 @@ const RepairRequest: React.FC<RepairRequestProps> = ({ defaultTab = 'requests' }
     }
   };
 
+  const handleConfirmReceive = async (repair: RepairData) => {
+    // Khoa nhận lại thiết bị
+    const res = await approveRepair({
+      rowId: repair.rowId,
+      deviceId: repair.deviceId,
+      newStatus: 'Đã hoàn thành',
+      approver: userName,
+      note: 'Khoa đã nhận lại thiết bị',
+    });
+    if (res.success) {
+      toast.success('Đã xác nhận nhận lại thiết bị!');
+      mutateRepairs(repairs.map(r =>
+        r.rowId === repair.rowId ? { ...r, status: 'Đã hoàn thành' } : r
+      ));
+    } else {
+      toast.error('Lỗi khi xác nhận: ' + res.message);
+    }
+  };
+
   // ===== Approve/Reject repair =====
   const handleApproveRepair = async (repair: RepairData) => {
     if (!isAdmin) { toast.warning('Bạn không có quyền duyệt yêu cầu sửa chữa.'); return; }
+    // TODO: Consider replacing window.prompt with a custom Modal for better mobile UX
     const note = window.prompt('Ghi chú duyệt (nếu có):') || '';
     const res = await approveRepair({
       rowId: repair.rowId,
@@ -251,6 +271,7 @@ const RepairRequest: React.FC<RepairRequestProps> = ({ defaultTab = 'requests' }
 
   const handleRejectRepair = async (repair: RepairData) => {
     if (!isAdmin) { toast.warning('Bạn không có quyền từ chối yêu cầu sửa chữa.'); return; }
+    // TODO: Consider replacing window.prompt with a custom Modal for better mobile UX
     const reasonText = window.prompt('Lý do từ chối báo hỏng/sửa chữa:') || '';
     if (!reasonText.trim()) return;
     const res = await approveRepair({
@@ -285,7 +306,7 @@ const RepairRequest: React.FC<RepairRequestProps> = ({ defaultTab = 'requests' }
         imageContent = await readFileAsBase64(statusFile);
         imageName = statusFile.name;
         imageMimeType = statusFile.type;
-      } catch (err) {
+      } catch {
         toast.error('Lỗi khi đọc file đính kèm.');
         setIsUpdatingStatus(false);
         return;
@@ -311,9 +332,9 @@ const RepairRequest: React.FC<RepairRequestProps> = ({ defaultTab = 'requests' }
     if (!res.success) {
       toast.error('Lỗi khi cập nhật: ' + res.message);
     } else {
-      mutateRepairs(prev => (prev || []).map(r =>
+      mutateRepairs(repairs.map(r =>
         r.rowId === repair.rowId ? { ...r, status: newStatus } : r
-      ), { revalidate: false });
+      ));
       toast.success(`Đã cập nhật trạng thái "${repair.deviceId}" thành "${newStatus}"`);
     }
     await loadData();
@@ -343,8 +364,8 @@ const RepairRequest: React.FC<RepairRequestProps> = ({ defaultTab = 'requests' }
       startY: 28,
       head: [['STT', 'Thoi gian', 'Ma TB', 'Nguoi bao', 'Mo ta loi', 'Trang thai']],
       body: exportRows.map(row => [
-        row.STT, row['Thời gian'], row['Mã thiết bị'], row['Người báo'],
-        row['Mô tả lỗi'], row['Trạng thái'],
+        row.STT, row['Thời gian'], row['Mã thiết bị'], removeVietnameseTones(row['Người báo']),
+        removeVietnameseTones(row['Mô tả lỗi']), removeVietnameseTones(row['Trạng thái']),
       ]),
       styles: { fontSize: 8, cellPadding: 2 },
       headStyles: { fillColor: [13, 148, 136], textColor: 255 },
@@ -352,7 +373,7 @@ const RepairRequest: React.FC<RepairRequestProps> = ({ defaultTab = 'requests' }
     doc.save(`BaoHong_SuaChua_${new Date().toLocaleDateString('vi-VN').replace(/\//g, '-')}.pdf`);
   };
 
-  const statusOptions = ['Chờ duyệt', 'Đã duyệt', 'Đang kiểm tra', 'Đang sửa chữa', 'Đã sửa xong', 'Đã hoàn thành', 'Từ chối'];
+  const statusOptions = ['Chờ duyệt', 'Đã duyệt', 'Đang kiểm tra', 'Đang sửa chữa', 'Đã sửa xong (Chờ bàn giao)', 'Đã hoàn thành', 'Từ chối'];
 
   return (
     <div className="reports-page">
@@ -687,9 +708,20 @@ const RepairRequest: React.FC<RepairRequestProps> = ({ defaultTab = 'requests' }
                             )}
                           </div>
                         ) : (
-                          <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
-                            {repair.status}
-                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={{ color: 'var(--text-secondary)', fontSize: '0.85rem' }}>
+                              {repair.status}
+                            </span>
+                            {repair.status === 'Đã sửa xong (Chờ bàn giao)' && (
+                              <Button 
+                                size="sm" 
+                                variant="primary" 
+                                onClick={() => handleConfirmReceive(repair)}
+                              >
+                                Nhận lại máy
+                              </Button>
+                            )}
+                          </div>
                         )}
                       </TableCell>
                     </TableRow>

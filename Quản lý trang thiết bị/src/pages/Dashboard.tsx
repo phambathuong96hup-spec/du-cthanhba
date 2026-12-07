@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   Stethoscope,
   Activity,
@@ -9,10 +9,12 @@ import {
 import { Pie, Bar } from 'react-chartjs-2';
 import { useNavigate } from 'react-router-dom';
 import { Card, CardHeader, CardBody, Badge, Table, TableHead, TableBody, TableRow, TableHeader, TableCell, Button } from '../components/ui';
-import { updateDocumentStatus, type DeviceData, type RepairData } from '../services/api';
+import { updateDocumentStatus } from '../services/api';
 import { useDevices } from '../hooks/useDevices';
 import { useRepairs } from '../hooks/useRepairs';
 import { useAuth } from '../authContext';
+import { parseVietnameseDate } from '../utils/dateUtils';
+import { removeVietnameseTones } from '../utils/stringUtils';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import './Dashboard.css';
@@ -46,16 +48,7 @@ const Dashboard: React.FC = () => {
     return { labels, data };
   };
 
-  // Helper: Tính toán lịch bảo dưỡng/đăng kiểm theo yêu cầu
-  const parseVietnameseDate = (dateStr: string) => {
-    if (!dateStr) return null;
-    const parts = dateStr.split('/');
-    if (parts.length === 3) {
-      return new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
-    }
-    const d = new Date(dateStr);
-    return isNaN(d.getTime()) ? null : d;
-  };
+
 
   const processedDevices = devices.map(d => {
     let daysRemaining = 999;
@@ -234,10 +227,10 @@ const Dashboard: React.FC = () => {
       startY: 42,
       head: [['Chi so', 'So lieu']],
       body: [
-        ['Tổng số TB quản lý', `${devices.length} máy`],
-        ['Đang hoạt động tốt', `${devices.length - repairCount} máy`],
-        ['Báo hỏng / chờ sửa', `${repairCount} yêu cầu`],
-        ['Cảnh báo đăng kiểm', `${maintenanceAlerts.length} thiết bị`],
+        ['Tong so TB quan ly', `${devices.length} may`],
+        ['Dang hoat dong tot', `${devices.length - repairCount} may`],
+        ['Bao hong / cho sua', `${repairCount} yeu cau`],
+        ['Canh bao dang kiem', `${maintenanceAlerts.length} thiet bi`],
       ],
       styles: { fontSize: 11, cellPadding: 4 },
       headStyles: { fillColor: [13, 148, 136], textColor: 255, fontStyle: 'bold' },
@@ -246,8 +239,8 @@ const Dashboard: React.FC = () => {
     const deptStats = getDepartmentStats();
     autoTable(doc, {
       startY: (doc as jsPDF & { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 12,
-      head: [['Khoa/Phòng', 'Số lượng thiết bị']],
-      body: deptStats.labels.map((l, i) => [l, deptStats.data[i]]),
+      head: [['Khoa/Phong', 'So luong thiet bi']],
+      body: deptStats.labels.map((l, i) => [removeVietnameseTones(l), deptStats.data[i]]),
       styles: { fontSize: 10 },
       headStyles: { fillColor: [13, 148, 136], textColor: 255 },
     });
@@ -259,7 +252,7 @@ const Dashboard: React.FC = () => {
     <div className="dashboard-page">
       <div className="dashboard-header">
         <div>
-          <h1 className="dashboard-title">Tổng quan Hệ thống</h1>
+          <h1 className="dashboard-title">Tổng quan hệ thống</h1>
           <p className="dashboard-subtitle">Cập nhật lúc: {new Date().toLocaleTimeString('vi-VN')}, {new Date().toLocaleDateString('vi-VN')}</p>
         </div>
         <Button variant="secondary" icon={<Download size={18} />} onClick={handleExportPDF}>Xuất báo cáo PDF</Button>
@@ -336,25 +329,33 @@ const Dashboard: React.FC = () => {
         <Card>
           <CardHeader
             title={<div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>Yêu cầu báo hỏng {repairCount > 0 && <Badge variant="danger">{repairCount} đang chờ</Badge>}</div>}
-            action={<Button variant="secondary" size="sm" onClick={() => navigate(isAdmin ? '/admin-repairs' : '/requests?type=repair')}>Xem tất cả</Button>}
+            action={<Button variant="secondary" size="sm" onClick={() => navigate(isAdmin ? '/tracking' : '/requests?type=repair')}>Xem tất cả</Button>}
           />
           <Table>
             <TableHead>
               <TableRow>
+                <TableHeader>Ngày báo</TableHeader>
                 <TableHeader>Mã thiết bị</TableHeader>
                 <TableHeader>Khoa/Phòng</TableHeader>
+                <TableHeader>Tình trạng lỗi</TableHeader>
                 <TableHeader>Trạng thái</TableHeader>
               </TableRow>
             </TableHead>
             <TableBody>
               {isLoading
-                ? <TableRow><TableCell colSpan={3} style={{ textAlign: 'center', padding: '1rem' }}>Đang tải...</TableCell></TableRow>
+                ? <TableRow><TableCell colSpan={5} style={{ textAlign: 'center', padding: '1rem' }}>Đang tải...</TableCell></TableRow>
                 : repairCount === 0
-                  ? <TableRow><TableCell colSpan={3} style={{ textAlign: 'center', padding: '1rem', color: 'var(--success)' }}>Không có yêu cầu nào đang chờ.</TableCell></TableRow>
+                  ? <TableRow><TableCell colSpan={5} style={{ textAlign: 'center', padding: '1rem', color: 'var(--success)' }}>Không có yêu cầu nào đang chờ.</TableCell></TableRow>
                   : activeRepairs.slice(0, 5).map((repair) => (
                     <TableRow key={`${repair.rowId}-${repair.deviceId}`}>
-                      <TableCell>{repair.deviceId}</TableCell>
+                      <TableCell style={{ whiteSpace: 'nowrap', fontSize: '0.9rem', color: 'var(--text-secondary)' }}>{repair.rowId.split(' ')[0]}</TableCell>
+                      <TableCell><strong>{repair.deviceId}</strong></TableCell>
                       <TableCell>{devices.find(device => device.id === repair.deviceId)?.department || 'Chưa rõ'}</TableCell>
+                      <TableCell>
+                        <div style={{ maxWidth: '200px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }} title={repair.description}>
+                          {repair.description}
+                        </div>
+                      </TableCell>
                       <TableCell><Badge variant="warning">{repair.status}</Badge></TableCell>
                     </TableRow>
                   ))
@@ -410,7 +411,7 @@ const Dashboard: React.FC = () => {
                                       borderRadius: '8px', padding: '8px 12px', cursor: 'pointer',
                                       fontSize: '0.88rem', color: cfg.color
                                     }}
-                                    onClick={() => navigate(`/device/${device.id}`)}
+                                    onClick={() => navigate(`/devices/${encodeURIComponent(device.id)}`)}
                                   >
                                     <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', minWidth: 0, flex: 1 }}>
                                       <strong style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{device.name}</strong>

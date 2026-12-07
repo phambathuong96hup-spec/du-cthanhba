@@ -17,7 +17,7 @@ export function removeVietnameseTones(str: string): string {
  * @param fields Các trường thông tin (chuỗi) cần so khớp
  * @param query Từ khóa tìm kiếm
  */
-export function matchSmartSearch(item: any, fields: string[], query: string): boolean {
+export function matchSmartSearch(item: Record<string, unknown>, fields: string[], query: string): boolean {
   if (!query || query.trim() === '') return true;
   
   const normalizedQuery = removeVietnameseTones(query.trim().toLowerCase());

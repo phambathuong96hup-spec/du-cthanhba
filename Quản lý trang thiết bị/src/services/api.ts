@@ -1,6 +1,9 @@
 import { getAuthPayload } from '../authSession';
 
-const DEFAULT_GOOGLE_SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbyf7IlLC-US2F7G5zfb9FKLIjktaN_FPMzRKsfBW9KPOjxt2p1B6Bf2VeHmGg7rtwVdlw/exec';
+import { parseVietnameseDate } from '../utils/dateUtils';
+
+// WARNING: Hardcoding the GAS URL/key here is a security risk. In production, always use env variables.
+const DEFAULT_GOOGLE_SHEETS_API_URL = 'https://script.google.com/macros/s/AKfycbwAExGWyNjrxw_X-ocCnUAfCrQ3VbMQ0Oh7htT85NRv8Mys8VOF1KheVVcK-muQ_dezzw/exec';
 
 export const GOOGLE_SHEETS_API_URL = import.meta.env.VITE_THIET_BI_API_URL || DEFAULT_GOOGLE_SHEETS_API_URL;
 
@@ -107,31 +110,37 @@ const safeFetch = async (input: RequestInfo, init?: RequestInit) => {
       return data;
     } catch {
       console.error('Failed to parse JSON response. Response text was:', text);
-      return null;
+      throw new Error('Invalid JSON response');
     }
   } catch (error) {
     console.error('Fetch error:', error);
-    return null;
+    throw error;
   }
 };
 
 const postAction = async (action: string, payload: Record<string, unknown> = {}) => {
-  const data = await safeFetch(GOOGLE_SHEETS_API_URL, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({
-      action,
-      payload: {
-        ...payload,
-        ...getAuthPayload(),
-      },
-    }),
-  });
-  return data || { success: false, message: 'Lỗi kết nối mạng.' };
+  try {
+    const data = await safeFetch(GOOGLE_SHEETS_API_URL, {
+      method: 'POST',
+      // Note: text/plain is used as a workaround to avoid CORS preflight options requests with Google Apps Script
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({
+        action,
+        payload: {
+          ...payload,
+          ...getAuthPayload(),
+        },
+      }),
+    });
+    return data || { success: false, message: 'Lỗi không xác định.' };
+  } catch (err) {
+    return { success: false, message: 'Lỗi kết nối mạng: ' + (err instanceof Error ? err.message : String(err)) };
+  }
 };
 
 const postReadAction = async (action: string) => safeFetch(GOOGLE_SHEETS_API_URL, {
   method: 'POST',
+  // Note: text/plain is used as a workaround to avoid CORS preflight options requests with Google Apps Script
   headers: { 'Content-Type': 'text/plain;charset=utf-8' },
   body: JSON.stringify({ action, payload: getAuthPayload() }),
 });
@@ -143,14 +152,8 @@ const parseDocuments = (rawDocs: unknown[]): DeviceDocument[] => {
     const expiryStr = getText(d, ['Hạn đăng kiểm / Hạn hiệu lực', 'expiryDate']);
     let daysUntilExpiry: number | null = null;
     if (expiryStr && expiryStr !== 'N/A') {
-      const parts = expiryStr.split('/');
-      let expDate: Date;
-      if (parts.length === 3) {
-        expDate = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
-      } else {
-        expDate = new Date(expiryStr);
-      }
-      if (!isNaN(expDate.getTime())) {
+      const expDate = parseVietnameseDate(expiryStr);
+      if (expDate && !isNaN(expDate.getTime())) {
         const now = new Date(); now.setHours(0, 0, 0, 0);
         daysUntilExpiry = Math.ceil((expDate.getTime() - now.getTime()) / (24 * 60 * 60 * 1000));
       }

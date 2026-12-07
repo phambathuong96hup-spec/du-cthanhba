@@ -7,7 +7,6 @@ import {
   receiveTransfer,
   rejectTransfer,
   cancelTransfer,
-  type DeviceData,
   type TransferData,
 } from '../services/api';
 import { useDevices } from '../hooks/useDevices';
@@ -178,7 +177,7 @@ const Transfers: React.FC<TransfersProps> = ({ defaultTab = 'requests' }) => {
     
     // 1. Smart Search (multi-keyword, diacritics-insensitive matching ID, name, note, status, requester)
     if (searchQuery.trim() !== '') {
-      list = list.filter(t => matchSmartSearch(t, ['transferId', 'deviceId', 'deviceName', 'requestedBy', 'requestedByName', 'requestedNote', 'receivedByName', 'receivedNote', 'rejectReason'], searchQuery));
+      list = list.filter(t => matchSmartSearch(t as unknown as Record<string, unknown>, ['transferId', 'deviceId', 'deviceName', 'requestedBy', 'requestedByName', 'requestedNote', 'receivedByName', 'receivedNote', 'rejectReason'], searchQuery));
     }
     
     // 2. Status filter
@@ -234,7 +233,7 @@ const Transfers: React.FC<TransfersProps> = ({ defaultTab = 'requests' }) => {
         imageContent = await readFileAsBase64(selectedFile);
         imageName = selectedFile.name;
         imageMimeType = selectedFile.type;
-      } catch (err) {
+      } catch {
         toast.error('Lỗi khi đọc file đính kèm.');
         setIsSaving(false);
         return;
@@ -282,7 +281,7 @@ const Transfers: React.FC<TransfersProps> = ({ defaultTab = 'requests' }) => {
         imageContent = await readFileAsBase64(receiveFile);
         imageName = receiveFile.name;
         imageMimeType = receiveFile.type;
-      } catch (err) {
+      } catch {
         toast.error('Lỗi khi đọc file đính kèm.');
         setIsReceiving(false);
         return;
@@ -308,7 +307,8 @@ const Transfers: React.FC<TransfersProps> = ({ defaultTab = 'requests' }) => {
   };
 
   const handleReject = async (transfer: TransferData) => {
-    const reasonText = window.prompt('Lý do từ chối nhận thiết bị:') || '';
+    // TODO: Consider replacing window.prompt with a custom Modal for better mobile UX
+    const reasonText = window.prompt('Lý do từ chối tiếp nhận thiết bị:') || '';
     if (!reasonText.trim()) return;
     const response = await rejectTransfer({ transferId: transfer.transferId, actorUsername: username, reason: reasonText });
     toast.info(response.message || (response.success ? 'Đã từ chối.' : 'Có lỗi xảy ra.'));
@@ -316,10 +316,33 @@ const Transfers: React.FC<TransfersProps> = ({ defaultTab = 'requests' }) => {
   };
 
   const handleCancel = async (transfer: TransferData) => {
-    if (!window.confirm('Hủy yêu cầu luân chuyển này?')) return;
+    // TODO: Consider replacing window.confirm with a custom Modal for better mobile UX
+    if (!window.confirm('Bạn có chắc chắn muốn thu hồi yêu cầu chuyển giao này?')) return;
     const response = await cancelTransfer({ transferId: transfer.transferId, actorUsername: username, reason: 'Người tạo yêu cầu hủy' });
     toast.info(response.message || (response.success ? 'Đã hủy.' : 'Có lỗi xảy ra.'));
     await loadData();
+  };
+
+  const handleReturnDevice = async (transfer: TransferData) => {
+    if (!window.confirm(`Bạn muốn hoàn trả thiết bị ${transfer.deviceName || transfer.deviceId} về khoa ${transfer.fromDepartment}?`)) return;
+    
+    const response = await createTransfer({ 
+      deviceId: transfer.deviceId, 
+      toDepartment: transfer.fromDepartment, 
+      reason: `[Hoàn trả] Hoàn trả thiết bị từ phiếu ${transfer.transferId}`, 
+      actorUsername: username,
+      imageContent: '',
+      imageName: '',
+      imageMimeType: ''
+    });
+
+    if (response.success) {
+      toast.success('Đã tạo phiếu hoàn trả thành công!');
+      await loadData();
+      setActiveTab('requests');
+    } else {
+      toast.error(response.message || 'Lỗi khi tạo phiếu hoàn trả');
+    }
   };
 
   const exportRows = visibleTransfers.map((t, index) => ({
@@ -632,7 +655,12 @@ const Transfers: React.FC<TransfersProps> = ({ defaultTab = 'requests' }) => {
                           )}
                         </div>
                       ) : (
-                        <span style={{ color: 'var(--text-secondary)' }}>{transfer.receivedByName || transfer.rejectReason || '—'}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                          <span style={{ color: 'var(--text-secondary)' }}>{transfer.receivedByName || transfer.rejectReason || '—'}</span>
+                          {transfer.status === 'RECEIVED' && (isAdmin || transfer.toDepartment === userDepartment) && (
+                            <Button size="sm" variant="primary" onClick={() => handleReturnDevice(transfer)}>Hoàn trả</Button>
+                          )}
+                        </div>
                       )}
                     </TableCell>
                   </TableRow>

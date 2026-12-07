@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { FileText, Download, Printer, Activity, CheckCircle, ShieldCheck } from 'lucide-react';
 import { Card, CardBody, Button, Table, TableHead, TableBody, TableRow, TableHeader, TableCell, Badge } from '../components/ui';
-import { type DeviceData, type RepairData } from '../services/api';
 import { useDevices } from '../hooks/useDevices';
 import { useRepairs } from '../hooks/useRepairs';
 import { exportCsv, type CsvRow } from '../utils/exportCsv';
@@ -127,7 +126,7 @@ const Reports: React.FC = () => {
       <div className="reports-tabs-container">
         <div className={`report-main-tab ${activeMainTab === 'thong-ke' ? 'active' : ''}`} onClick={() => setActiveMainTab('thong-ke')}>
           <Activity size={20} />
-          <span>Thống kê Thiết bị</span>
+          <span>Thống kê thiết bị</span>
         </div>
         <div className={`report-main-tab ${activeMainTab === 'bao-cao' ? 'active' : ''}`} onClick={() => setActiveMainTab('bao-cao')}>
           <FileText size={20} />
@@ -176,7 +175,7 @@ const Reports: React.FC = () => {
             {activeMainTab === 'thong-ke' && (
               <>
                 <h3 style={{ marginBottom: '16px', color: 'var(--primary-dark)', fontSize: '1.2rem', fontWeight: 600 }}>
-                  Thống kê Thiết bị Đang gặp sự cố ({activeRepairs.length})
+                  Thống kê thiết bị đang gặp sự cố ({activeRepairs.length})
                 </h3>
                 <Table>
                   <TableHead>
@@ -213,7 +212,7 @@ const Reports: React.FC = () => {
             {activeMainTab === 'bao-cao' && subTab === 'sua-xong' && (
               <>
                 <h3 style={{ marginBottom: '16px', color: 'var(--success)', fontSize: '1.2rem', fontWeight: 600 }}>
-                  Báo cáo Thiết bị Đã sửa xong ({completedRepairs.length})
+                  Báo cáo thiết bị đã sửa xong ({completedRepairs.length})
                 </h3>
                 <Table>
                   <TableHead>

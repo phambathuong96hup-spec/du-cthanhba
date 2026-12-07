@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, AlertTriangle, RefreshCw, FileText, X, Save, Plus, Eye, Edit } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { Card, CardBody, Button, Badge, type BadgeVariant, Tabs, Table, TableHead, TableBody, TableRow, TableHeader, TableCell, Modal, FileUploader } from '../components/ui';
-import { createTransfer, addDocument, type DeviceData, type TransferData, type RepairData, type DeviceDocument } from '../services/api';
+import { createTransfer, addDocument, type DeviceDocument } from '../services/api';
 import { useDevices } from '../hooks/useDevices';
 import { useTransfers } from '../hooks/useTransfers';
 import { useRepairs } from '../hooks/useRepairs';
@@ -192,7 +192,7 @@ const DeviceProfile: React.FC = () => {
       if (!isNaN(d.getTime())) {
         return d.toISOString().split('T')[0];
       }
-    } catch (e) {}
+    } catch { /* ignore error, fallback to dateStr */ }
     return dateStr;
   };
 

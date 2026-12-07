@@ -8,6 +8,7 @@ import {
   PieChart,
   Thermometer,
   Lock,
+  Wrench,
 } from 'lucide-react';
 import { useAuth } from '../../authContext';
 import './Sidebar.css';
@@ -22,13 +23,14 @@ const Sidebar: React.FC<SidebarProps> = ({ isOpen }) => {
 
   const publicItems = [
     { path: '/dashboard', name: 'Tổng quan', icon: Activity, private: false },
-    { path: '/devices', name: 'Quản lý Thiết bị', icon: Microscope, private: false },
+    { path: '/devices', name: 'Quản lý thiết bị', icon: Microscope, private: false },
   ];
 
   const privateItems = [
     { path: '/requests', name: 'Tạo yêu cầu', icon: ClipboardPlus, private: true },
-    { path: '/reports', name: 'Thống kê & Báo cáo', icon: PieChart, private: true },
-    { path: '/gsp', name: 'Nhật ký Nhiệt độ (GSP)', icon: Thermometer, private: true },
+    { path: '/tracking', name: 'Theo dõi thiết bị', icon: Wrench, private: true },
+    { path: '/reports', name: 'Thống kê & báo cáo', icon: PieChart, private: true },
+    { path: '/gsp', name: 'Nhật ký nhiệt độ (GSP)', icon: Thermometer, private: true },
   ];
 
 
