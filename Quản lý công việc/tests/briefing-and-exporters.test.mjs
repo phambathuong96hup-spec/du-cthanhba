@@ -369,25 +369,35 @@ vm.runInContext(`
       }
     }
   }
-  // Place an isolated 1-pixel noise speck in the top-left corner
+  // Place an isolated 1-pixel noise speck in the top-left corner + dark desk bar along top-right border
   const dustIdx = (3 * w + 3) * 4;
   rgba[dustIdx] = 30;
   rgba[dustIdx + 1] = 30;
   rgba[dustIdx + 2] = 30;
+  for (let y = 0; y < 4; y++) {
+    for (let x = 95; x < w; x++) {
+      const bi = (y * w + x) * 4;
+      rgba[bi] = 45;
+      rgba[bi + 1] = 35;
+      rgba[bi + 2] = 25;
+    }
+  }
 
-  const box = sandbox.cleanSignaturePixelData(rgba, w, h, { removeBg: true, inkMode: 'blue', sensitivity: 55 });
+  const box = sandbox.cleanSignaturePixelData(rgba, w, h, { removeBg: true, inkMode: 'blue', sensitivity: 42 });
 
   // Shadowed paper and warm paper must become 100% transparent
   assert.equal(rgba[(10 * w + 10) * 4 + 3], 0, 'Shadowed paper background must be removed');
   assert.equal(rgba[(70 * w + 110) * 4 + 3], 0, 'Warm bright paper background must be removed');
-  // Isolated corner speck must be despeckled
+  // Isolated corner speck and top-right desk border artifact must be removed
   assert.equal(rgba[dustIdx + 3], 0, 'Isolated single-pixel dust speck must be removed');
+  assert.equal(rgba[(1 * w + 105) * 4 + 3], 0, 'Border-touching desk edge artifact must be removed');
   // Pen stroke must stay opaque and cleanly colored in blue ink
   const inkIdx = (38 * w + 60) * 4;
   assert.equal(rgba[inkIdx + 3], 255, 'Signature ink stroke must remain solid opaque');
   assert.deepEqual([rgba[inkIdx], rgba[inkIdx + 1], rgba[inkIdx + 2]], [15, 61, 145], 'Ink should be recolored to crisp blue pen ink');
-  // Bounding box must auto-crop tightly around the ink (ignoring corner dust)
+  // Bounding box must auto-crop tightly around the ink (ignoring corner dust and top border bar)
   assert.equal(box.cropX >= 20 && box.cropX <= 35, true, `Expected tight cropX around stroke, got ${box.cropX}`);
+  assert.equal(box.cropY >= 20, true, `Expected tight cropY ignoring top border artifact, got ${box.cropY}`);
   assert.equal(box.cropW < 80, true, `Expected cropped width < 80, got ${box.cropW}`);
   assert.equal(box.cropH < 40, true, `Expected cropped height < 40, got ${box.cropH}`);
 }
