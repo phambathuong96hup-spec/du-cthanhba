@@ -1670,17 +1670,77 @@ function renderSignatureUploadPreview(dataUrl) {
 
 function normalizeSignatureProcessOptions(optionsOrBool) {
     if (typeof optionsOrBool === 'boolean') {
-        return { removeBg: optionsOrBool, inkMode: 'blue', sensitivity: 42 };
+        return { removeBg: optionsOrBool, inkMode: 'blue', sensitivity: 42, boldness: 'medium' };
     }
     const opts = optionsOrBool && typeof optionsOrBool === 'object' ? optionsOrBool : {};
     const inkMode = opts.inkMode === 'black' || opts.inkMode === 'original' ? opts.inkMode : 'blue';
+    const boldness = opts.boldness === 'thin' || opts.boldness === 'bold' ? opts.boldness : 'medium';
     const rawSens = Number(opts.sensitivity);
     const sensitivity = Number.isFinite(rawSens) ? Math.min(90, Math.max(15, rawSens)) : 42;
     return {
         removeBg: opts.removeBg !== false,
         inkMode,
         sensitivity,
+        boldness,
     };
+}
+
+function enhanceSignatureStrokeBoldness(data, w, h, boldness = 'medium') {
+    if (boldness === 'thin' || w <= 2 || h <= 2) return;
+    const total = w * h;
+    const origR = new Uint8Array(total);
+    const origG = new Uint8Array(total);
+    const origB = new Uint8Array(total);
+    const origA = new Uint8Array(total);
+    for (let i = 0; i < total; i++) {
+        origR[i] = data[i * 4];
+        origG[i] = data[i * 4 + 1];
+        origB[i] = data[i * 4 + 2];
+        origA[i] = data[i * 4 + 3];
+    }
+
+    const boostGamma = boldness === 'bold' ? 0.42 : 0.58;
+    const orthoWeight = boldness === 'bold' ? 0.88 : 0.62;
+    const diagWeight = boldness === 'bold' ? 0.56 : 0.30;
+
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const idx = y * w + x;
+            let a = origA[idx];
+            if (a > 0) {
+                a = Math.min(255, Math.round(255 * Math.pow(a / 255, boostGamma)));
+            }
+            let bestNeighbor = 0;
+            let bestColorIdx = idx;
+            for (let dy = -1; dy <= 1; dy++) {
+                const ny = y + dy;
+                if (ny < 0 || ny >= h) continue;
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (dx === 0 && dy === 0) continue;
+                    const nx = x + dx;
+                    if (nx < 0 || nx >= w) continue;
+                    const ni = ny * w + nx;
+                    const na = origA[ni];
+                    if (na <= 45) continue;
+                    const weight = (dx === 0 || dy === 0) ? orthoWeight : diagWeight;
+                    const contrib = Math.round(na * weight);
+                    if (contrib > bestNeighbor) {
+                        bestNeighbor = contrib;
+                        bestColorIdx = ni;
+                    }
+                }
+            }
+            const finalA = Math.max(a, bestNeighbor);
+            if (finalA > 0) {
+                if (origA[idx] === 0) {
+                    data[idx * 4] = origR[bestColorIdx];
+                    data[idx * 4 + 1] = origG[bestColorIdx];
+                    data[idx * 4 + 2] = origB[bestColorIdx];
+                }
+                data[idx * 4 + 3] = finalA;
+            }
+        }
+    }
 }
 
 /**
@@ -2046,13 +2106,14 @@ function processLoadedSignatureImage(imgObj, optionsOrBool = true) {
         cropH = box.cropH;
     }
 
-    const outMaxW = 360;
-    const outMaxH = 135;
-    let scale = Math.min(outMaxW / cropW, outMaxH / cropH, 1);
+    const outMaxW = 600;
+    const outMaxH = 220;
+    // Cho phép phóng mịn tối đa 2.5x nếu vùng chữ ký cắt ra nhỏ để luôn sắc nét & to đẹp trên A4
+    let scale = Math.min(outMaxW / cropW, outMaxH / cropH, 2.5);
     const MAX_INLINE_DATAURL_CHARS = 34000;
     let resultDataUrl = '';
 
-    for (let attempt = 0; attempt < 5; attempt++) {
+    for (let attempt = 0; attempt < 6; attempt++) {
         const outW = Math.max(1, Math.round(cropW * scale));
         const outH = Math.max(1, Math.round(cropH * scale));
         const outCanvas = document.createElement('canvas');
@@ -2063,8 +2124,13 @@ function processLoadedSignatureImage(imgObj, optionsOrBool = true) {
         outCtx.imageSmoothingEnabled = true;
         outCtx.imageSmoothingQuality = 'high';
         outCtx.drawImage(workCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
+        if (opts.removeBg && opts.boldness !== 'thin' && typeof outCtx.getImageData === 'function') {
+            const outImgData = outCtx.getImageData(0, 0, outW, outH);
+            enhanceSignatureStrokeBoldness(outImgData.data, outW, outH, opts.boldness);
+            outCtx.putImageData(outImgData, 0, 0);
+        }
         resultDataUrl = outCanvas.toDataURL('image/png');
-        if (resultDataUrl.length <= MAX_INLINE_DATAURL_CHARS || outW <= 150) {
+        if (resultDataUrl.length <= MAX_INLINE_DATAURL_CHARS || outW <= 180) {
             break;
         }
         scale *= 0.82;
@@ -2101,19 +2167,21 @@ function readSignatureFileAsProcessedDataUrl(file, optionsOrBool, onSuccess, onE
 function getSignUploadProcessOptions() {
     const removeBg = document.getElementById('signRemoveBgCheckbox')?.checked ?? true;
     const inkMode = document.getElementById('signInkModeSelect')?.value || 'blue';
+    const boldness = document.getElementById('signBoldnessSelect')?.value || 'medium';
     const sensitivity = Number(document.getElementById('signSensitivityRange')?.value || 42);
     const labelEl = document.getElementById('signSensitivityLabel');
     if (labelEl) labelEl.textContent = `${sensitivity}%`;
-    return { removeBg, inkMode, sensitivity };
+    return { removeBg, inkMode, boldness, sensitivity };
 }
 
 function getMySigProcessOptions() {
     const removeBg = document.getElementById('mySigRemoveBgCheckbox')?.checked ?? true;
     const inkMode = document.getElementById('mySigInkModeSelect')?.value || 'blue';
+    const boldness = document.getElementById('mySigBoldnessSelect')?.value || 'medium';
     const sensitivity = Number(document.getElementById('mySigSensitivityRange')?.value || 42);
     const labelEl = document.getElementById('mySigSensitivityLabel');
     if (labelEl) labelEl.textContent = `${sensitivity}%`;
-    return { removeBg, inkMode, sensitivity };
+    return { removeBg, inkMode, boldness, sensitivity };
 }
 
 function handleSignatureImageUpload(input) {

@@ -89,7 +89,7 @@ th { background: #f1f5f9; font-weight: 700; text-align: center; }
 .kpi-item { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 14px; min-width: 110px; }
 .kpi-label { font-size: 9pt; color: #64748b; font-weight: 700; }
 .kpi-val { font-size: 14pt; font-weight: 800; color: #0f172a; }
-.sig-img { max-height: 78px; max-width: 210px; display: block; margin: 6px auto; }
+.sig-img { height: 112px; max-height: 125px; max-width: 320px; width: auto; display: block; margin: 4px auto; object-fit: contain; }
 @media print {
     body { padding: 0; }
 }

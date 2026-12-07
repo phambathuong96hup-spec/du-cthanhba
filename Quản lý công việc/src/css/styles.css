@@ -1666,11 +1666,12 @@ input[type="range"]::-webkit-slider-thumb:hover {
 }
 
 .briefing-doc-paper .sig-img {
-    max-height: 78px;
-    max-width: 220px;
+    height: 112px;
+    max-height: 125px;
+    max-width: 320px;
     width: auto;
     display: block;
-    margin: 6px auto;
+    margin: 4px auto;
     object-fit: contain;
 }
 

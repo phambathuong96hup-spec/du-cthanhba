@@ -870,7 +870,7 @@ function buildBriefingPdfHtml_(briefing, sigDataUrl, sigMeta) {
     '.dept-row td{background:#e2e8f0;font-weight:bold}' +
     'h2{text-align:center;font-size:13pt;margin:10px 0 8px}' +
     '.sec-hdr{font-weight:bold;background:#f8fafc}' +
-    '.sig-img{max-height:78px;max-width:210px;display:block;margin:6px auto}' +
+    '.sig-img{height:105px;max-width:300px;width:auto;display:block;margin:4px auto}' +
     '</style></head><body>' +
     '<table class="noborder"><tr>' +
     '<td style="width:50%;text-align:center"><b>TRUNG TÂM Y TẾ KHU VỰC THANH BA</b><br><b><u>KHOA DƯỢC - VT - TBYT</u></b></td>' +
@@ -947,7 +947,7 @@ function buildBriefingPdfHtml_(briefing, sigDataUrl, sigMeta) {
     '<table class="noborder" style="margin-top:16px"><tr>' +
     '<td style="width:50%;text-align:center"><b>Thư ký</b><br><i>(Ký, ghi rõ họ tên)</i><br><br><br><br><b>' + escapeHtml_(adm.secretaryName || briefing.secretaryName) + '</b></td>' +
     '<td style="width:50%;text-align:center"><b>Chủ trì</b><br><i>(Đã ký xác thực điện tử lúc ' + escapeHtml_(sigMeta.signedAtDisplay || '') + ')</i>' +
-    '<div style="text-align:center;margin:6px 0"><img class="sig-img" src="' + sigDataUrl + '" alt="Chữ ký Chủ trì" style="height:68px;max-width:210px;width:auto;"/></div>' +
+    '<div style="text-align:center;margin:4px 0"><img class="sig-img" src="' + sigDataUrl + '" alt="Chữ ký Chủ trì" style="height:105px;max-width:300px;width:auto;"/></div>' +
     '<b>' + escapeHtml_(sigMeta.signedBy || adm.chairName || briefing.chairName) + '</b></td>' +
     '</tr></table>' +
     '</body></html>';

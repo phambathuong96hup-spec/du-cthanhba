@@ -400,6 +400,18 @@ vm.runInContext(`
   assert.equal(box.cropY >= 20, true, `Expected tight cropY ignoring top border artifact, got ${box.cropY}`);
   assert.equal(box.cropW < 80, true, `Expected cropped width < 80, got ${box.cropW}`);
   assert.equal(box.cropH < 40, true, `Expected cropped height < 40, got ${box.cropH}`);
+
+  // Verify stroke boldness enhancement strengthens thin lines cleanly
+  const thinArr = new Uint8ClampedArray(10 * 10 * 4);
+  const centerIdx = (5 * 10 + 5) * 4;
+  thinArr[centerIdx] = 15;
+  thinArr[centerIdx + 1] = 61;
+  thinArr[centerIdx + 2] = 145;
+  thinArr[centerIdx + 3] = 200;
+  sandbox.enhanceSignatureStrokeBoldness(thinArr, 10, 10, 'medium');
+  assert.equal(thinArr[centerIdx + 3] > 200, true, 'Center stroke pixel alpha should be boosted for crispness');
+  assert.equal(thinArr[(5 * 10 + 6) * 4 + 3] > 100, true, 'Adjacent pixel should receive smooth ink reinforcement');
+  assert.equal(thinArr[(0 * 10 + 0) * 4 + 3], 0, 'Far transparent background must stay completely transparent');
 }
 
 console.log('quan-ly-cong-viec briefing and exporter tests passed');
