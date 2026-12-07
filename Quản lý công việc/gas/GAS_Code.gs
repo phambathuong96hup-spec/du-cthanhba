@@ -947,7 +947,7 @@ function buildBriefingPdfHtml_(briefing, sigDataUrl, sigMeta) {
     '<table class="noborder" style="margin-top:16px"><tr>' +
     '<td style="width:50%;text-align:center"><b>Thư ký</b><br><i>(Ký, ghi rõ họ tên)</i><br><br><br><br><b>' + escapeHtml_(adm.secretaryName || briefing.secretaryName) + '</b></td>' +
     '<td style="width:50%;text-align:center"><b>Chủ trì</b><br><i>(Đã ký xác thực điện tử lúc ' + escapeHtml_(sigMeta.signedAtDisplay || '') + ')</i>' +
-    '<img class="sig-img" src="' + sigDataUrl + '" alt="Chữ ký Chủ trì" style="height:68px;max-width:210px;width:auto;display:block;margin:6px auto"/>' +
+    '<div style="text-align:center;margin:6px 0"><img class="sig-img" src="' + sigDataUrl + '" alt="Chữ ký Chủ trì" style="height:68px;max-width:210px;width:auto;"/></div>' +
     '<b>' + escapeHtml_(sigMeta.signedBy || adm.chairName || briefing.chairName) + '</b></td>' +
     '</tr></table>' +
     '</body></html>';

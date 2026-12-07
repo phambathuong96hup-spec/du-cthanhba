@@ -18,6 +18,7 @@ let signatureCanvasState = {
 
 let mySignatureModalState = {
     draftDataUrl: '',
+    originalDataUrl: '',
     rawImage: null,
     returnToSignId: null,
 };
@@ -1619,6 +1620,9 @@ function updateSignModalDocPreview() {
             : null,
     });
     previewEl.innerHTML = buildBriefingDocumentHtml(previewCopy);
+    if (typeof previewEl.scrollHeight === 'number') {
+        previewEl.scrollTop = previewEl.scrollHeight;
+    }
 }
 
 function switchSignatureMode(mode) {
@@ -1662,12 +1666,275 @@ function renderSignatureUploadPreview(dataUrl) {
     }
 }
 
-function processLoadedSignatureImage(imgObj, removeWhiteBg = true) {
-    const workMaxW = 420;
-    const workMaxH = 160;
-    const srcW = imgObj.naturalWidth || imgObj.width || workMaxW;
-    const srcH = imgObj.naturalHeight || imgObj.height || workMaxH;
-    const ratio = Math.min(workMaxW / srcW, workMaxH / srcH, 1);
+function normalizeSignatureProcessOptions(optionsOrBool) {
+    if (typeof optionsOrBool === 'boolean') {
+        return { removeBg: optionsOrBool, inkMode: 'blue', sensitivity: 55 };
+    }
+    const opts = optionsOrBool && typeof optionsOrBool === 'object' ? optionsOrBool : {};
+    const inkMode = opts.inkMode === 'black' || opts.inkMode === 'original' ? opts.inkMode : 'blue';
+    const rawSens = Number(opts.sensitivity);
+    const sensitivity = Number.isFinite(rawSens) ? Math.min(90, Math.max(15, rawSens)) : 55;
+    return {
+        removeBg: opts.removeBg !== false,
+        inkMode,
+        sensitivity,
+    };
+}
+
+/**
+ * Xử lý điểm ảnh chữ ký (thuần JS, hoạt động với cả ảnh chụp điện thoại có bóng tối / ánh sáng vàng):
+ * 1. Ước lượng màu giấy nền cục bộ theo lưới (local illumination map) để triệt tiêu bóng & lệch sáng.
+ * 2. Tách nét mực bằng độ tối tương đối + chênh lệch sắc độ so với giấy cục bộ.
+ * 3. Khử hạt bụi đơn lẻ (despeckle) và tô màu mực chuẩn (xanh bút bi / đen / giữ màu gốc).
+ * 4. Tính vùng bao khít (tight bounding box) quanh nét ký để cắt sát lề.
+ */
+function cleanSignaturePixelData(data, w, h, optionsOrBool = true) {
+    const opts = normalizeSignatureProcessOptions(optionsOrBool);
+    const total = w * h;
+    if (!opts.removeBg || total <= 0) {
+        return { cropX: 0, cropY: 0, cropW: w, cropH: h, inkPixels: total };
+    }
+
+    let transparentCount = 0;
+    for (let i = 3; i < data.length; i += 4) {
+        if (data[i] < 20) transparentCount++;
+    }
+    const alreadyTransparent = transparentCount / total > 0.2;
+
+    const applyInkColor = (idx, normR, normG, normB) => {
+        if (opts.inkMode === 'blue') {
+            data[idx] = 15;
+            data[idx + 1] = 61;
+            data[idx + 2] = 145;
+        } else if (opts.inkMode === 'black') {
+            data[idx] = 15;
+            data[idx + 1] = 23;
+            data[idx + 2] = 42;
+        } else if (normR !== undefined) {
+            data[idx] = Math.max(0, Math.min(255, Math.round(normR * 230)));
+            data[idx + 1] = Math.max(0, Math.min(255, Math.round(normG * 230)));
+            data[idx + 2] = Math.max(0, Math.min(255, Math.round(normB * 230)));
+        }
+    };
+
+    if (alreadyTransparent) {
+        for (let i = 0; i < data.length; i += 4) {
+            const a = data[i + 3];
+            if (a < 20) {
+                data[i + 3] = 0;
+                continue;
+            }
+            const r = data[i];
+            const g = data[i + 1];
+            const b = data[i + 2];
+            const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+            const chroma = Math.max(r, g, b) - Math.min(r, g, b);
+            if (lum > 230 && chroma < 24) {
+                data[i + 3] = 0;
+                continue;
+            }
+            applyInkColor(i);
+        }
+    } else {
+        const gridW = Math.min(20, Math.max(4, Math.ceil(w / 48)));
+        const gridH = Math.min(20, Math.max(4, Math.ceil(h / 48)));
+        const bgRGrid = new Float32Array(gridW * gridH);
+        const bgGGrid = new Float32Array(gridW * gridH);
+        const bgBGrid = new Float32Array(gridW * gridH);
+
+        for (let gy = 0; gy < gridH; gy++) {
+            const y0 = Math.floor((gy * h) / gridH);
+            const y1 = Math.max(y0 + 1, Math.floor(((gy + 1) * h) / gridH));
+            const stepY = Math.max(1, Math.floor((y1 - y0) / 14));
+            for (let gx = 0; gx < gridW; gx++) {
+                const x0 = Math.floor((gx * w) / gridW);
+                const x1 = Math.max(x0 + 1, Math.floor(((gx + 1) * w) / gridW));
+                const stepX = Math.max(1, Math.floor((x1 - x0) / 14));
+                const rs = [];
+                const gs = [];
+                const bs = [];
+                for (let y = y0; y < y1; y += stepY) {
+                    for (let x = x0; x < x1; x += stepX) {
+                        const p = (y * w + x) * 4;
+                        if (data[p + 3] < 20) continue;
+                        rs.push(data[p]);
+                        gs.push(data[p + 1]);
+                        bs.push(data[p + 2]);
+                    }
+                }
+                const gIdx = gy * gridW + gx;
+                if (rs.length === 0) {
+                    bgRGrid[gIdx] = 255;
+                    bgGGrid[gIdx] = 255;
+                    bgBGrid[gIdx] = 255;
+                } else {
+                    rs.sort((a, b) => a - b);
+                    gs.sort((a, b) => a - b);
+                    bs.sort((a, b) => a - b);
+                    const p85 = Math.min(rs.length - 1, Math.floor(rs.length * 0.85));
+                    bgRGrid[gIdx] = rs[p85];
+                    bgGGrid[gIdx] = gs[p85];
+                    bgBGrid[gIdx] = bs[p85];
+                }
+            }
+        }
+
+        // Làm mịn lưới nền 3x3 để tránh vết nối giữa các ô
+        const smR = new Float32Array(gridW * gridH);
+        const smG = new Float32Array(gridW * gridH);
+        const smB = new Float32Array(gridW * gridH);
+        for (let gy = 0; gy < gridH; gy++) {
+            for (let gx = 0; gx < gridW; gx++) {
+                let sr = 0;
+                let sg = 0;
+                let sb = 0;
+                let cnt = 0;
+                for (let dy = -1; dy <= 1; dy++) {
+                    const ny = gy + dy;
+                    if (ny < 0 || ny >= gridH) continue;
+                    for (let dx = -1; dx <= 1; dx++) {
+                        const nx = gx + dx;
+                        if (nx < 0 || nx >= gridW) continue;
+                        const ni = ny * gridW + nx;
+                        sr += bgRGrid[ni];
+                        sg += bgGGrid[ni];
+                        sb += bgBGrid[ni];
+                        cnt++;
+                    }
+                }
+                const gi = gy * gridW + gx;
+                smR[gi] = sr / cnt;
+                smG[gi] = sg / cnt;
+                smB[gi] = sb / cnt;
+            }
+        }
+
+        const sampleBg = (grid, fx, fy) => {
+            const x0 = Math.max(0, Math.min(gridW - 1, Math.floor(fx)));
+            const y0 = Math.max(0, Math.min(gridH - 1, Math.floor(fy)));
+            const x1 = Math.min(gridW - 1, x0 + 1);
+            const y1 = Math.min(gridH - 1, y0 + 1);
+            const tx = Math.max(0, Math.min(1, fx - x0));
+            const ty = Math.max(0, Math.min(1, fy - y0));
+            const v00 = grid[y0 * gridW + x0];
+            const v10 = grid[y0 * gridW + x1];
+            const v01 = grid[y1 * gridW + x0];
+            const v11 = grid[y1 * gridW + x1];
+            const top = v00 + (v10 - v00) * tx;
+            const bot = v01 + (v11 - v01) * tx;
+            return top + (bot - top) * ty;
+        };
+
+        const lowCut = 0.08 + (opts.sensitivity / 100) * 0.22;
+        const highCut = lowCut + 0.18;
+
+        for (let y = 0; y < h; y++) {
+            const fy = ((y + 0.5) / h) * gridH - 0.5;
+            for (let x = 0; x < w; x++) {
+                const idx = (y * w + x) * 4;
+                if (data[idx + 3] < 20) {
+                    data[idx + 3] = 0;
+                    continue;
+                }
+                const fx = ((x + 0.5) / w) * gridW - 0.5;
+                const bgR = Math.max(45, sampleBg(smR, fx, fy));
+                const bgG = Math.max(45, sampleBg(smG, fx, fy));
+                const bgB = Math.max(45, sampleBg(smB, fx, fy));
+
+                const r = data[idx];
+                const g = data[idx + 1];
+                const b = data[idx + 2];
+
+                const bgLum = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+                const pxLum = 0.299 * r + 0.587 * g + 0.114 * b;
+                const darkness = Math.max(0, (bgLum - pxLum) / Math.max(bgLum, 1));
+                const normR = Math.min(1.2, r / bgR);
+                const normG = Math.min(1.2, g / bgG);
+                const normB = Math.min(1.2, b / bgB);
+                const minDrop = Math.max(0, 1 - Math.min(normR, normG, normB));
+                const colorShift = Math.max(
+                    Math.abs(normR - normG),
+                    Math.abs(normG - normB),
+                    Math.abs(normR - normB)
+                );
+
+                const score = Math.max(darkness, minDrop * 0.92, colorShift * 0.65);
+                if (score <= lowCut) {
+                    data[idx + 3] = 0;
+                } else {
+                    let alpha = 255;
+                    if (score < highCut) {
+                        const t = (score - lowCut) / (highCut - lowCut);
+                        alpha = Math.round(255 * t * t * (3 - 2 * t));
+                    }
+                    data[idx + 3] = alpha;
+                    applyInkColor(idx, normR, normG, normB);
+                }
+            }
+        }
+    }
+
+    // Khử bụi nhiễu đơn lẻ (giữ nguyên các nét liên tục >= 2 pixel lân cận)
+    const alphaSnap = new Uint8Array(total);
+    for (let i = 0; i < total; i++) {
+        alphaSnap[i] = data[i * 4 + 3];
+    }
+    let minX = w;
+    let minY = h;
+    let maxX = -1;
+    let maxY = -1;
+    let inkPixels = 0;
+
+    for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+            const pIdx = y * w + x;
+            const a = alphaSnap[pIdx];
+            if (a <= 25) {
+                if (a > 0 && a <= 25) data[pIdx * 4 + 3] = 0;
+                continue;
+            }
+            let neighbors = 0;
+            for (let dy = -1; dy <= 1; dy++) {
+                const ny = y + dy;
+                if (ny < 0 || ny >= h) continue;
+                for (let dx = -1; dx <= 1; dx++) {
+                    if (dx === 0 && dy === 0) continue;
+                    const nx = x + dx;
+                    if (nx < 0 || nx >= w) continue;
+                    if (alphaSnap[ny * w + nx] > 25) neighbors++;
+                }
+            }
+            if (neighbors === 0) {
+                data[pIdx * 4 + 3] = 0;
+                continue;
+            }
+            inkPixels++;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            if (y < minY) minY = y;
+            if (y > maxY) maxY = y;
+        }
+    }
+
+    if (maxX >= minX && maxY >= minY) {
+        const pad = Math.max(8, Math.round(Math.min(w, h) * 0.02));
+        const cropX = Math.max(0, minX - pad);
+        const cropY = Math.max(0, minY - pad);
+        const cropW = Math.min(w - cropX, (maxX - minX + 1) + pad * 2);
+        const cropH = Math.min(h - cropY, (maxY - minY + 1) + pad * 2);
+        return { cropX, cropY, cropW, cropH, inkPixels };
+    }
+
+    return { cropX: 0, cropY: 0, cropW: w, cropH: h, inkPixels: 0 };
+}
+
+function processLoadedSignatureImage(imgObj, optionsOrBool = true) {
+    const opts = normalizeSignatureProcessOptions(optionsOrBool);
+    // Xử lý ở độ phân giải cao trước khi cắt sát chữ ký để giữ nét bút rõ ràng
+    const workMaxSide = 1200;
+    const srcW = imgObj.naturalWidth || imgObj.width || 420;
+    const srcH = imgObj.naturalHeight || imgObj.height || 160;
+    const ratio = Math.min(workMaxSide / Math.max(srcW, srcH), 1);
     const w = Math.max(1, Math.round(srcW * ratio));
     const h = Math.max(1, Math.round(srcH * ratio));
 
@@ -1683,52 +1950,18 @@ function processLoadedSignatureImage(imgObj, removeWhiteBg = true) {
     let cropW = w;
     let cropH = h;
 
-    if (removeWhiteBg && typeof workCtx.getImageData === 'function') {
+    if (opts.removeBg && typeof workCtx.getImageData === 'function') {
         const imgData = workCtx.getImageData(0, 0, w, h);
-        const data = imgData.data;
-        let minX = w;
-        let minY = h;
-        let maxX = -1;
-        let maxY = -1;
-
-        for (let y = 0; y < h; y++) {
-            for (let x = 0; x < w; x++) {
-                const idx = (y * w + x) * 4;
-                const a = data[idx + 3];
-                if (a === 0) continue;
-                const r = data[idx];
-                const g = data[idx + 1];
-                const b = data[idx + 2];
-                const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-                const chroma = Math.max(r, g, b) - Math.min(r, g, b);
-
-                if (lum > 205 && chroma < 34) {
-                    data[idx + 3] = 0;
-                } else if (lum > 180 && chroma < 28) {
-                    data[idx + 3] = Math.round(a * ((205 - lum) / 25));
-                }
-
-                if (data[idx + 3] > 20) {
-                    if (x < minX) minX = x;
-                    if (x > maxX) maxX = x;
-                    if (y < minY) minY = y;
-                    if (y > maxY) maxY = y;
-                }
-            }
-        }
+        const box = cleanSignaturePixelData(imgData.data, w, h, opts);
         workCtx.putImageData(imgData, 0, 0);
-
-        if (maxX >= minX && maxY >= minY) {
-            const pad = 8;
-            cropX = Math.max(0, minX - pad);
-            cropY = Math.max(0, minY - pad);
-            cropW = Math.min(w - cropX, (maxX - minX + 1) + pad * 2);
-            cropH = Math.min(h - cropY, (maxY - minY + 1) + pad * 2);
-        }
+        cropX = box.cropX;
+        cropY = box.cropY;
+        cropW = box.cropW;
+        cropH = box.cropH;
     }
 
-    const outMaxW = 340;
-    const outMaxH = 125;
+    const outMaxW = 360;
+    const outMaxH = 135;
     let scale = Math.min(outMaxW / cropW, outMaxH / cropH, 1);
     const MAX_INLINE_DATAURL_CHARS = 34000;
     let resultDataUrl = '';
@@ -1741,9 +1974,11 @@ function processLoadedSignatureImage(imgObj, removeWhiteBg = true) {
         outCanvas.height = outH;
         const outCtx = outCanvas.getContext('2d');
         outCtx.clearRect(0, 0, outW, outH);
+        outCtx.imageSmoothingEnabled = true;
+        outCtx.imageSmoothingQuality = 'high';
         outCtx.drawImage(workCanvas, cropX, cropY, cropW, cropH, 0, 0, outW, outH);
         resultDataUrl = outCanvas.toDataURL('image/png');
-        if (resultDataUrl.length <= MAX_INLINE_DATAURL_CHARS || outW <= 140) {
+        if (resultDataUrl.length <= MAX_INLINE_DATAURL_CHARS || outW <= 150) {
             break;
         }
         scale *= 0.82;
@@ -1752,7 +1987,7 @@ function processLoadedSignatureImage(imgObj, removeWhiteBg = true) {
     return resultDataUrl;
 }
 
-function readSignatureFileAsProcessedDataUrl(file, removeWhiteBg, onSuccess, onError) {
+function readSignatureFileAsProcessedDataUrl(file, optionsOrBool, onSuccess, onError) {
     if (!file) return;
     if (!file.type || !file.type.startsWith('image/')) {
         if (typeof showToast === 'function') {
@@ -1762,37 +1997,56 @@ function readSignatureFileAsProcessedDataUrl(file, removeWhiteBg, onSuccess, onE
     }
     const reader = new FileReader();
     reader.onload = (ev) => {
+        const rawSrc = ev.target.result;
         const img = new Image();
         img.onload = () => {
-            const processed = processLoadedSignatureImage(img, removeWhiteBg);
-            onSuccess(processed, img);
+            const processed = processLoadedSignatureImage(img, optionsOrBool);
+            onSuccess(processed, img, rawSrc);
         };
         img.onerror = () => {
             if (typeof onError === 'function') onError();
             else if (typeof showToast === 'function') showToast('Không thể đọc ảnh chữ ký vừa chọn.', 'danger');
         };
-        img.src = ev.target.result;
+        img.src = rawSrc;
     };
     reader.readAsDataURL(file);
+}
+
+function getSignUploadProcessOptions() {
+    const removeBg = document.getElementById('signRemoveBgCheckbox')?.checked ?? true;
+    const inkMode = document.getElementById('signInkModeSelect')?.value || 'blue';
+    const sensitivity = Number(document.getElementById('signSensitivityRange')?.value || 55);
+    const labelEl = document.getElementById('signSensitivityLabel');
+    if (labelEl) labelEl.textContent = `${sensitivity}%`;
+    return { removeBg, inkMode, sensitivity };
+}
+
+function getMySigProcessOptions() {
+    const removeBg = document.getElementById('mySigRemoveBgCheckbox')?.checked ?? true;
+    const inkMode = document.getElementById('mySigInkModeSelect')?.value || 'blue';
+    const sensitivity = Number(document.getElementById('mySigSensitivityRange')?.value || 55);
+    const labelEl = document.getElementById('mySigSensitivityLabel');
+    if (labelEl) labelEl.textContent = `${sensitivity}%`;
+    return { removeBg, inkMode, sensitivity };
 }
 
 function handleSignatureImageUpload(input) {
     const file = input?.files?.[0];
     if (!file) return;
-    const removeBg = document.getElementById('signRemoveBgCheckbox')?.checked ?? true;
-    readSignatureFileAsProcessedDataUrl(file, removeBg, (processed, img) => {
+    const opts = getSignUploadProcessOptions();
+    readSignatureFileAsProcessedDataUrl(file, opts, (processed, img) => {
         signatureCanvasState.rawUploadImage = img;
         signatureCanvasState.uploadedDataUrl = processed;
         renderSignatureUploadPreview(processed);
         updateSignModalDocPreview();
-        showToast('Đã tải ảnh chữ ký sẵn sàng sử dụng!', 'success');
+        showToast('Đã tự tách nền, cắt sát và xử lý ảnh chữ ký sẵn sàng sử dụng!', 'success');
     });
 }
 
 function reprocessUploadedSignatureBg() {
+    const opts = getSignUploadProcessOptions();
     if (!signatureCanvasState.rawUploadImage) return;
-    const removeBg = document.getElementById('signRemoveBgCheckbox')?.checked ?? true;
-    const processed = processLoadedSignatureImage(signatureCanvasState.rawUploadImage, removeBg);
+    const processed = processLoadedSignatureImage(signatureCanvasState.rawUploadImage, opts);
     signatureCanvasState.uploadedDataUrl = processed;
     renderSignatureUploadPreview(processed);
     updateSignModalDocPreview();
@@ -1811,25 +2065,38 @@ function clearUploadedSignature() {
 function renderMySignatureModalPreview() {
     const box = document.getElementById('mySigPreviewBox');
     const img = document.getElementById('mySigPreviewImg');
+    const origCol = document.getElementById('mySigOriginalCol');
+    const origImg = document.getElementById('mySigOriginalImg');
     const empty = document.getElementById('mySigEmptyHint');
     const metaEl = document.getElementById('mySigUpdatedMeta');
     const delBtn = document.getElementById('btnDeleteMySignature');
     if (!box || !img) return;
 
     const previewUrl = mySignatureModalState.draftDataUrl || '';
+    const originalUrl = mySignatureModalState.originalDataUrl || '';
     const savedInfo = getActiveSavedAdminSignature();
     if (previewUrl) {
         img.src = previewUrl;
         box.classList.remove('d-none');
         if (empty) empty.classList.add('d-none');
+        if (origCol && origImg) {
+            if (originalUrl) {
+                origImg.src = originalUrl;
+                origCol.classList.remove('d-none');
+            } else {
+                origImg.src = '';
+                origCol.classList.add('d-none');
+            }
+        }
         if (metaEl) {
             metaEl.textContent = mySignatureModalState.rawImage
-                ? 'Ảnh mới vừa chọn — bấm "Lưu chữ ký lên hệ thống" để hoàn tất.'
+                ? 'Đã tự xóa nền giấy, khử bóng và cắt sát chữ ký — kéo thanh "Mức lọc nền" nếu muốn chỉnh thêm rồi bấm "Lưu chữ ký lên hệ thống".'
                 : (savedInfo.updatedAt ? `Đang lưu trên hệ thống (Cập nhật: ${savedInfo.updatedAt})` : 'Chữ ký đang áp dụng cho tài khoản của bạn.');
         }
     } else if (savedInfo.available) {
         img.src = '';
         box.classList.add('d-none');
+        if (origCol) origCol.classList.add('d-none');
         if (empty) {
             empty.classList.remove('d-none');
             empty.innerHTML = '<i class="bi bi-cloud-check fs-3 d-block mb-1 text-success"></i>Tài khoản đã có chữ ký lưu trên Google Drive. Tải ảnh mới nếu muốn thay đổi hoặc bấm Xóa.';
@@ -1838,9 +2105,10 @@ function renderMySignatureModalPreview() {
     } else {
         img.src = '';
         box.classList.add('d-none');
+        if (origCol) origCol.classList.add('d-none');
         if (empty) {
             empty.classList.remove('d-none');
-            empty.innerHTML = '<i class="bi bi-pen fs-3 d-block mb-1 opacity-50"></i>Chưa có chữ ký mặc định trên tài khoản. Hãy tải ảnh chữ ký của bạn lên để lưu.';
+            empty.innerHTML = '<i class="bi bi-pen fs-3 d-block mb-1 opacity-50"></i>Chưa có chữ ký mặc định trên tài khoản. Hãy tải ảnh chụp chữ ký của bạn lên để hệ thống tự xử lý.';
         }
         if (metaEl) metaEl.textContent = '';
     }
@@ -1861,9 +2129,11 @@ function openMySignatureModal(fromSignModal = false) {
     if (ownerEl) ownerEl.textContent = `${currentUser.name || currentUser.username} (${currentUser.username})`;
     const fileInput = document.getElementById('mySigFileInput');
     if (fileInput) fileInput.value = '';
+    getMySigProcessOptions();
 
     const saved = getActiveSavedAdminSignature();
     mySignatureModalState.rawImage = null;
+    mySignatureModalState.originalDataUrl = '';
     mySignatureModalState.draftDataUrl = saved.dataUrl || '';
     renderMySignatureModalPreview();
 
@@ -1886,18 +2156,20 @@ function openMySignatureModal(fromSignModal = false) {
 function handleMySignatureUpload(input) {
     const file = input?.files?.[0];
     if (!file) return;
-    const removeBg = document.getElementById('mySigRemoveBgCheckbox')?.checked ?? true;
-    readSignatureFileAsProcessedDataUrl(file, removeBg, (processed, img) => {
+    const opts = getMySigProcessOptions();
+    readSignatureFileAsProcessedDataUrl(file, opts, (processed, img, rawSrc) => {
         mySignatureModalState.rawImage = img;
+        mySignatureModalState.originalDataUrl = rawSrc || '';
         mySignatureModalState.draftDataUrl = processed;
         renderMySignatureModalPreview();
+        showToast('Đã tự tách nền giấy và cắt sát chữ ký!', 'success');
     });
 }
 
 function reprocessMySignatureBg() {
+    const opts = getMySigProcessOptions();
     if (!mySignatureModalState.rawImage) return;
-    const removeBg = document.getElementById('mySigRemoveBgCheckbox')?.checked ?? true;
-    mySignatureModalState.draftDataUrl = processLoadedSignatureImage(mySignatureModalState.rawImage, removeBg);
+    mySignatureModalState.draftDataUrl = processLoadedSignatureImage(mySignatureModalState.rawImage, opts);
     renderMySignatureModalPreview();
 }
 
@@ -2017,6 +2289,13 @@ function openBriefingSignModal(id) {
     switchSignatureMode(savedInfo.available ? 'saved' : 'upload');
     updateSignModalDocPreview();
 
+    const modalEl = document.getElementById('briefingSignModal');
+    if (modalEl && typeof modalEl.addEventListener === 'function') {
+        modalEl.addEventListener('shown.bs.modal', () => {
+            const pEl = document.getElementById('signBriefingDocPreview');
+            if (pEl) pEl.scrollTop = pEl.scrollHeight;
+        }, { once: true });
+    }
     showBriefingModal('briefingSignModal');
 }
 

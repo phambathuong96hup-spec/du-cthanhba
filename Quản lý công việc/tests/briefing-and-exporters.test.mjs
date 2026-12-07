@@ -342,4 +342,54 @@ vm.runInContext(`
   assert.equal(signCall.body.signatureDataUrl, mockSigUrl);
 }
 
+// 8. Test adaptive signature image cleanup (shadowed/warm paper removal, despeckle, ink recolor, auto-crop)
+{
+  const w = 120;
+  const h = 80;
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const idx = (y * w + x) * 4;
+      // Gradient from dark shadowed paper on left to warm yellowish paper on right
+      const t = x / (w - 1);
+      rgba[idx] = Math.round(152 + t * 86);     // R: 152 -> 238
+      rgba[idx + 1] = Math.round(145 + t * 79); // G: 145 -> 224
+      rgba[idx + 2] = Math.round(134 + t * 64); // B: 134 -> 198
+      rgba[idx + 3] = 255;
+    }
+  }
+  // Draw continuous blue pen signature stroke in the middle (x=35..85, y=34..42)
+  for (let y = 34; y <= 42; y++) {
+    for (let x = 35; x <= 85; x++) {
+      if (Math.abs(y - 38) <= 2 || Math.abs((x - 60) * 0.15 - (y - 38)) <= 1.5) {
+        const idx = (y * w + x) * 4;
+        rgba[idx] = 35;
+        rgba[idx + 1] = 75;
+        rgba[idx + 2] = 165;
+      }
+    }
+  }
+  // Place an isolated 1-pixel noise speck in the top-left corner
+  const dustIdx = (3 * w + 3) * 4;
+  rgba[dustIdx] = 30;
+  rgba[dustIdx + 1] = 30;
+  rgba[dustIdx + 2] = 30;
+
+  const box = sandbox.cleanSignaturePixelData(rgba, w, h, { removeBg: true, inkMode: 'blue', sensitivity: 55 });
+
+  // Shadowed paper and warm paper must become 100% transparent
+  assert.equal(rgba[(10 * w + 10) * 4 + 3], 0, 'Shadowed paper background must be removed');
+  assert.equal(rgba[(70 * w + 110) * 4 + 3], 0, 'Warm bright paper background must be removed');
+  // Isolated corner speck must be despeckled
+  assert.equal(rgba[dustIdx + 3], 0, 'Isolated single-pixel dust speck must be removed');
+  // Pen stroke must stay opaque and cleanly colored in blue ink
+  const inkIdx = (38 * w + 60) * 4;
+  assert.equal(rgba[inkIdx + 3], 255, 'Signature ink stroke must remain solid opaque');
+  assert.deepEqual([rgba[inkIdx], rgba[inkIdx + 1], rgba[inkIdx + 2]], [15, 61, 145], 'Ink should be recolored to crisp blue pen ink');
+  // Bounding box must auto-crop tightly around the ink (ignoring corner dust)
+  assert.equal(box.cropX >= 20 && box.cropX <= 35, true, `Expected tight cropX around stroke, got ${box.cropX}`);
+  assert.equal(box.cropW < 80, true, `Expected cropped width < 80, got ${box.cropW}`);
+  assert.equal(box.cropH < 40, true, `Expected cropped height < 40, got ${box.cropH}`);
+}
+
 console.log('quan-ly-cong-viec briefing and exporter tests passed');

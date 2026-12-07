@@ -1106,10 +1106,12 @@
               <div class="signature-pad-wrap">
                 <div id="signSavedAvailableBox" class="d-none py-2">
                   <div class="small text-success fw-semibold mb-2">
-                    <i class="bi bi-check-circle-fill me-1"></i>Đã nạp sẵn chữ ký online của tài khoản
+                    <i class="bi bi-check-circle-fill me-1"></i>Chữ ký đã xử lý của bạn đã sẵn sàng đóng lên biên bản
                   </div>
-                  <img id="signSavedPreviewImg" src="" alt="Chữ ký đã lưu" style="max-height:135px;max-width:100%;object-fit:contain">
-                  <div id="signSavedMetaText" class="text-muted small mt-2">Sẵn sàng ký 1 chạm vào biên bản.</div>
+                  <div class="signature-preview-checker">
+                    <img id="signSavedPreviewImg" src="" alt="Chữ ký đã lưu" style="max-height:115px;max-width:100%;object-fit:contain">
+                  </div>
+                  <div id="signSavedMetaText" class="text-muted small mt-2">Sẵn sàng ký 1 chạm — bấm nút xanh bên dưới để ký ngay.</div>
                   <div class="mt-2 d-flex justify-content-center gap-2 flex-wrap">
                     <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="openMySignatureModal(true)">
                       <i class="bi bi-arrow-repeat me-1"></i>Đổi chữ ký mặc định
@@ -1119,7 +1121,7 @@
                 <div id="signSavedMissingBox" class="py-3">
                   <i class="bi bi-person-badge fs-3 d-block mb-1 text-warning"></i>
                   <div class="fw-semibold small mb-1">Tài khoản Admin này chưa cài đặt chữ ký sẵn</div>
-                  <div class="text-muted small mb-3">Hãy tải lên 1 ảnh chữ ký mặc định để các lần sau chỉ cần bấm ký là xong.</div>
+                  <div class="text-muted small mb-3">Tải ảnh chụp chữ ký lên 1 lần, hệ thống sẽ tự xóa nền giấy &amp; cắt sát để lần sau chỉ cần bấm ký là có chữ ký ngay.</div>
                   <div class="d-flex justify-content-center gap-2 flex-wrap">
                     <button type="button" class="btn btn-sm btn-primary-custom rounded-pill px-3" onclick="openMySignatureModal(true)">
                       <i class="bi bi-cloud-arrow-up me-1"></i>Cài chữ ký mặc định
@@ -1135,26 +1137,45 @@
             <!-- Chế độ 2: Tải ảnh chữ ký khác -->
             <div id="signUploadModePane" class="d-none">
               <div class="mb-2">
-                <label class="form-label-custom">Chọn ảnh chữ ký mới (PNG, JPG, WEBP, SVG)</label>
+                <label class="form-label-custom">Chọn ảnh chụp chữ ký (hệ thống tự xóa nền giấy, khử bóng &amp; cắt sát)</label>
                 <input type="file" class="form-control form-control-sm form-control-custom" id="signSignatureImageInput" accept="image/png,image/jpeg,image/webp,image/svg+xml" onchange="handleSignatureImageUpload(this)">
+              </div>
+              <div class="row g-2 mb-2 small align-items-center">
+                <div class="col-6">
+                  <label class="form-label-custom mb-1">Màu nét ký</label>
+                  <select class="form-select form-select-sm form-control-custom" id="signInkModeSelect" onchange="reprocessUploadedSignatureBg()">
+                    <option value="blue" selected>Mực xanh bút bi</option>
+                    <option value="black">Mực đen</option>
+                    <option value="original">Giữ màu gốc</option>
+                  </select>
+                </div>
+                <div class="col-6">
+                  <label class="form-label-custom mb-1 d-flex justify-content-between">
+                    <span>Mức lọc nền</span>
+                    <span id="signSensitivityLabel" class="text-primary fw-bold">55%</span>
+                  </label>
+                  <input type="range" class="form-range" id="signSensitivityRange" min="15" max="90" value="55" oninput="reprocessUploadedSignatureBg()">
+                </div>
               </div>
               <div class="d-flex flex-wrap gap-3 mb-2 small">
                 <label class="form-check-label d-flex align-items-center gap-1 cursor-pointer">
                   <input type="checkbox" class="form-check-input" id="signRemoveBgCheckbox" checked onchange="reprocessUploadedSignatureBg()">
-                  <span>Tự làm trong suốt nền trắng</span>
+                  <span>Tự tách nền giấy &amp; cắt sát</span>
                 </label>
                 <label class="form-check-label d-flex align-items-center gap-1 cursor-pointer">
                   <input type="checkbox" class="form-check-input" id="signRememberCheckbox" checked>
-                  <span>Lưu làm chữ ký mặc định của tôi</span>
+                  <span>Lưu làm chữ ký mặc định</span>
                 </label>
               </div>
               <div class="signature-pad-wrap">
                 <div id="signUploadEmptyHint" class="text-muted small py-4">
                   <i class="bi bi-cloud-arrow-up fs-3 d-block mb-1 opacity-50"></i>
-                  Chưa chọn ảnh chữ ký. Hãy tải file ảnh chữ ký lên để xem trước.
+                  Tải ảnh chụp chữ ký trên giấy trắng — hệ thống sẽ tự xử lý thành chữ ký nền trong suốt và đóng thử lên biên bản bên trái.
                 </div>
                 <div id="signUploadPreviewBox" class="d-none py-2">
-                  <img id="signUploadPreviewImg" src="" alt="Xem trước chữ ký" style="max-height:140px;max-width:100%;object-fit:contain">
+                  <div class="signature-preview-checker">
+                    <img id="signUploadPreviewImg" src="" alt="Chữ ký đã xử lý" style="max-height:120px;max-width:100%;object-fit:contain">
+                  </div>
                   <div class="mt-2">
                     <button type="button" class="btn btn-sm btn-outline-danger rounded-pill px-3" onclick="clearUploadedSignature()">
                       <i class="bi bi-trash3 me-1"></i>Xóa ảnh chữ ký
@@ -1278,37 +1299,73 @@
 
 <!-- ═══ MODAL: Cài đặt Chữ ký mặc định của tôi (Admin) ═══ -->
 <div class="modal fade" id="mySignatureModal" tabindex="-1" aria-labelledby="mySignatureModalLabel" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
     <div class="modal-content modal-content-custom">
       <div class="modal-header modal-header-primary">
         <div>
           <h5 class="modal-title fw-bold mb-0" id="mySignatureModalLabel">Chữ ký online mặc định của tôi</h5>
-          <small class="opacity-75">Lưu sẵn trên tài khoản Admin để ký biên bản giao ban chỉ với 1 bấm</small>
+          <small class="opacity-75">Tự động xóa nền giấy, khử bóng, cắt sát và tô nét ký để ký biên bản chỉ với 1 bấm</small>
         </div>
         <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
       </div>
       <div class="modal-body p-4">
         <div class="mb-3 p-3 rounded-3 small" style="background:var(--primary-bg);color:var(--primary-dark)">
           <i class="bi bi-person-check-fill me-1"></i>
-          Tài khoản đang đăng nhập: <b id="mySigOwnerName">Admin</b>. Mỗi Admin tải sẵn 1 chữ ký riêng; khi cần ký biên bản chỉ cần mở và bấm xác nhận.
+          Tài khoản đang đăng nhập: <b id="mySigOwnerName">Admin</b>. Chụp ảnh chữ ký trên giấy trắng rồi tải lên — hệ thống sẽ tự xử lý sạch nền và lưu sẵn để mỗi lần bấm Ký là tự đóng chữ ký vào biên bản.
         </div>
-        <div class="mb-2">
-          <label class="form-label-custom">Chọn ảnh chữ ký (PNG, JPG, WEBP, SVG)</label>
-          <input type="file" class="form-control form-control-sm form-control-custom" id="mySigFileInput" accept="image/png,image/jpeg,image/webp,image/svg+xml" onchange="handleMySignatureUpload(this)">
+        <div class="row g-3 mb-3 align-items-end">
+          <div class="col-md-6">
+            <label class="form-label-custom">Chọn ảnh chữ ký (chụp điện thoại, PNG, JPG, WEBP)</label>
+            <input type="file" class="form-control form-control-sm form-control-custom" id="mySigFileInput" accept="image/png,image/jpeg,image/webp,image/svg+xml" onchange="handleMySignatureUpload(this)">
+          </div>
+          <div class="col-md-3 col-6">
+            <label class="form-label-custom">Màu nét ký</label>
+            <select class="form-select form-select-sm form-control-custom" id="mySigInkModeSelect" onchange="reprocessMySignatureBg()">
+              <option value="blue" selected>Mực xanh bút bi</option>
+              <option value="black">Mực đen</option>
+              <option value="original">Giữ màu gốc</option>
+            </select>
+          </div>
+          <div class="col-md-3 col-6">
+            <label class="form-label-custom d-flex justify-content-between">
+              <span>Mức lọc nền</span>
+              <span id="mySigSensitivityLabel" class="text-primary fw-bold">55%</span>
+            </label>
+            <input type="range" class="form-range" id="mySigSensitivityRange" min="15" max="90" value="55" oninput="reprocessMySignatureBg()">
+          </div>
         </div>
         <div class="mb-3 small">
           <label class="form-check-label d-flex align-items-center gap-1 cursor-pointer">
             <input type="checkbox" class="form-check-input" id="mySigRemoveBgCheckbox" checked onchange="reprocessMySignatureBg()">
-            <span>Tự làm trong suốt nền trắng (đẹp hơn khi chèn vào PDF)</span>
+            <span>Tự tách nền giấy, khử bóng tối &amp; cắt sát viền chữ ký (khuyên dùng)</span>
           </label>
         </div>
         <div class="signature-pad-wrap">
           <div id="mySigEmptyHint" class="text-muted small py-4">
             <i class="bi bi-pen fs-3 d-block mb-1 opacity-50"></i>
-            Chưa có chữ ký mặc định trên tài khoản. Hãy tải ảnh chữ ký của bạn lên để lưu.
+            Chưa có chữ ký mặc định trên tài khoản. Hãy tải ảnh chụp chữ ký của bạn lên để hệ thống tự xử lý.
           </div>
           <div id="mySigPreviewBox" class="d-none py-2">
-            <img id="mySigPreviewImg" src="" alt="Xem trước chữ ký mặc định" style="max-height:140px;max-width:100%;object-fit:contain">
+            <div class="row g-3 align-items-stretch">
+              <div class="col-md-5 d-none" id="mySigOriginalCol">
+                <div class="signature-compare-box h-100 d-flex flex-column justify-content-between">
+                  <div class="small text-muted fw-semibold mb-2">Ảnh gốc vừa tải</div>
+                  <div class="d-flex align-items-center justify-content-center flex-grow-1" style="min-height:112px">
+                    <img id="mySigOriginalImg" src="" alt="Ảnh chữ ký gốc" style="max-height:115px;max-width:100%;object-fit:contain;border-radius:6px">
+                  </div>
+                </div>
+              </div>
+              <div class="col" id="mySigResultCol">
+                <div class="signature-compare-box h-100 d-flex flex-column justify-content-between">
+                  <div class="small text-success fw-semibold mb-2">
+                    <i class="bi bi-stars me-1"></i>Chữ ký đã xử lý (nền trong suốt — sẽ đóng vào biên bản)
+                  </div>
+                  <div class="signature-preview-checker flex-grow-1">
+                    <img id="mySigPreviewImg" src="" alt="Xem trước chữ ký mặc định" style="max-height:125px;max-width:100%;object-fit:contain">
+                  </div>
+                </div>
+              </div>
+            </div>
             <div id="mySigUpdatedMeta" class="text-muted small mt-2"></div>
           </div>
         </div>
