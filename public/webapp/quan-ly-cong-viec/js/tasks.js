@@ -162,6 +162,9 @@ function applyFilters() {
     if (typeof currentView !== 'undefined' && currentView === 'kanban' && typeof renderKanban === 'function') {
         renderKanban();
     }
+    if (typeof syncSidebarMonthHighlight === 'function') {
+        syncSidebarMonthHighlight();
+    }
 }
 
 function syncSearch(val) {
@@ -334,6 +337,10 @@ function updateStatusCounts() {
         const el = document.getElementById(`count-${k}`);
         if (el) el.innerText = counts[k];
     });
+
+    if (typeof updateOceanHeroSummary === 'function') {
+        updateOceanHeroSummary(counts);
+    }
 }
 
 function updatePagination(total, totalPages) {
@@ -603,6 +610,9 @@ function resetFilters() {
     renderTasks();
     if (typeof currentView !== 'undefined' && currentView === 'kanban' && typeof renderKanban === 'function') {
         renderKanban();
+    }
+    if (typeof syncSidebarMonthHighlight === 'function') {
+        syncSidebarMonthHighlight();
     }
 }
 
