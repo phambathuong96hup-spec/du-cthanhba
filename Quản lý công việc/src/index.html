@@ -21,7 +21,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 
     <!-- App Styles -->
-    <link rel="stylesheet" href="css/styles.css?v=20261210-ocean1">
+    <link rel="stylesheet" href="css/styles.css?v=20261210-ocean2">
 </head>
 <body>
 
@@ -256,7 +256,7 @@
                     <div class="task-command-main">
                         <div class="task-search-shell">
                             <i class="bi bi-search"></i>
-                            <input type="text" id="searchInput" placeholder="Tìm kiếm công việc..." oninput="syncSearch(this.value)">
+                            <input type="search" id="searchInput" name="q_task_search" placeholder="Tìm kiếm công việc..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" oninput="syncSearch(this.value)">
                         </div>
                         <div class="task-command-actions">
                             <button class="toolbar-icon-btn" type="button" onclick="switchTab('pills-report',document.querySelector('#sidebar [onclick*=pills-report]'));loadDashboard()" title="Thống kê" aria-label="Mở báo cáo thống kê">
@@ -653,7 +653,7 @@
                         <div class="task-command-main">
                             <div class="task-search-shell">
                                 <i class="bi bi-search"></i>
-                                <input type="text" id="briefingSearchInput" placeholder="Tìm theo ngày, tiêu đề, chủ trì, thư ký..." oninput="renderBriefings()">
+                                <input type="search" id="briefingSearchInput" name="q_briefing_search" placeholder="Tìm theo ngày, tiêu đề, chủ trì, thư ký..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" oninput="renderBriefings()">
                             </div>
                             <div class="task-command-actions">
                                 <button type="button" id="btnBriefingMySignature" class="btn btn-sm btn-outline-success btn-rounded admin-only" onclick="openMySignatureModal()" style="display:none">
@@ -765,7 +765,7 @@
                         <div class="task-command-main">
                             <div class="task-search-shell">
                                 <i class="bi bi-search"></i>
-                                <input type="text" id="staffSearchInput" placeholder="Tìm theo họ tên, chức vụ, tên đăng nhập, email..." oninput="renderStaffTable()">
+                                <input type="search" id="staffSearchInput" name="q_staff_search" placeholder="Tìm theo họ tên, chức vụ, tên đăng nhập, email..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" oninput="renderStaffTable()">
                             </div>
                             <div class="task-command-actions">
                                 <select class="form-select form-select-sm form-select-custom" id="staffRoleFilter" onchange="renderStaffTable()" style="width:160px">
@@ -890,15 +890,17 @@
             <div class="modal-body p-5 text-center">
                 <div class="mb-3" style="font-size:3rem;color:var(--primary)"><i class="bi bi-shield-lock-fill"></i></div>
                 <h4 class="fw-bold mb-4">Đăng nhập Hệ thống</h4>
-                <div class="form-floating mb-3">
-                    <input type="text" id="loginUsername" class="form-control" placeholder="Username">
-                    <label>Tên đăng nhập</label>
-                </div>
-                <div class="form-floating mb-4">
-                    <input type="password" id="loginPin" class="form-control" placeholder="PIN">
-                    <label>Mã PIN</label>
-                </div>
-                <button type="button" class="btn btn-primary-custom w-100 py-3 rounded-pill" onclick="performLogin(this)">Xác thực & Vào hệ thống</button>
+                <form id="loginForm" autocomplete="on" onsubmit="event.preventDefault(); performLogin(this.querySelector('button[type=submit]'));">
+                    <div class="form-floating mb-3">
+                        <input type="text" id="loginUsername" name="username" autocomplete="username" class="form-control" placeholder="Username">
+                        <label for="loginUsername">Tên đăng nhập</label>
+                    </div>
+                    <div class="form-floating mb-4">
+                        <input type="password" id="loginPin" name="password" autocomplete="current-password" class="form-control" placeholder="PIN">
+                        <label for="loginPin">Mã PIN</label>
+                    </div>
+                    <button type="submit" class="btn btn-primary-custom w-100 py-3 rounded-pill">Xác thực &amp; Vào hệ thống</button>
+                </form>
             </div>
         </div>
     </div>
@@ -913,19 +915,21 @@
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
             <div class="modal-body p-4">
-                <div class="mb-3">
-                    <label class="small fw-bold text-muted">PIN Cũ</label>
-                    <input type="password" id="oldPin" class="form-control">
-                </div>
-                <div class="mb-3">
-                    <label class="small fw-bold text-muted">PIN Mới</label>
-                    <input type="password" id="newPin" class="form-control">
-                </div>
-                <div class="mb-3">
-                    <label class="small fw-bold text-muted">Nhập lại PIN Mới</label>
-                    <input type="password" id="confirmPin" class="form-control">
-                </div>
-                <button type="button" class="btn btn-success w-100 mt-2" onclick="submitChangePin()" style="border-radius:10px">Lưu thay đổi</button>
+                <form id="changePinForm" autocomplete="off" onsubmit="event.preventDefault(); submitChangePin();">
+                    <div class="mb-3">
+                        <label class="small fw-bold text-muted" for="oldPin">PIN Cũ</label>
+                        <input type="password" id="oldPin" autocomplete="current-password" class="form-control">
+                    </div>
+                    <div class="mb-3">
+                        <label class="small fw-bold text-muted" for="newPin">PIN Mới</label>
+                        <input type="password" id="newPin" autocomplete="new-password" class="form-control">
+                    </div>
+                    <div class="mb-3">
+                        <label class="small fw-bold text-muted" for="confirmPin">Nhập lại PIN Mới</label>
+                        <input type="password" id="confirmPin" autocomplete="new-password" class="form-control">
+                    </div>
+                    <button type="submit" class="btn btn-success w-100 mt-2" style="border-radius:10px">Lưu thay đổi</button>
+                </form>
             </div>
         </div>
     </div>
@@ -1435,7 +1439,7 @@
             </div>
             <div class="col-md-6">
               <label class="form-label-custom">Mã PIN <span class="text-danger" id="staffPinHint">*</span></label>
-              <input type="password" class="form-control form-control-custom" name="pin" id="staffPinInput" placeholder="Nhập mã PIN...">
+              <input type="password" class="form-control form-control-custom" name="pin" id="staffPinInput" autocomplete="new-password" placeholder="Nhập mã PIN...">
             </div>
             <div class="col-md-7">
               <label class="form-label-custom">Họ và tên <span class="text-danger">*</span></label>
@@ -1594,20 +1598,20 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
 
 <!-- App Modules (order matters) -->
-<script src="js/config.js?v=20261210-ocean1"></script>
-<script src="js/utils.js?v=20261210-ocean1"></script>
-<script src="js/auth.js?v=20261210-ocean1"></script>
-<script src="js/notifications.js?v=20261210-ocean1"></script>
-<script src="js/tasks.js?v=20261210-ocean1"></script>
-<script src="js/compliance.js?v=20261210-ocean1"></script>
-<script src="js/exporters.js?v=20261210-ocean1"></script>
-<script src="js/briefing.js?v=20261210-ocean1"></script>
-<script src="js/staff.js?v=20261210-ocean1"></script>
-<script src="js/chat.js?v=20261210-ocean1"></script>
-<script src="js/kanban.js?v=20261210-ocean1"></script>
-<script src="js/task-actions.js?v=20261210-ocean1"></script>
-<script src="js/dashboard.js?v=20261210-ocean1"></script>
-<script src="js/app.js?v=20261210-ocean1"></script>
+<script src="js/config.js?v=20261210-ocean2"></script>
+<script src="js/utils.js?v=20261210-ocean2"></script>
+<script src="js/auth.js?v=20261210-ocean2"></script>
+<script src="js/notifications.js?v=20261210-ocean2"></script>
+<script src="js/tasks.js?v=20261210-ocean2"></script>
+<script src="js/compliance.js?v=20261210-ocean2"></script>
+<script src="js/exporters.js?v=20261210-ocean2"></script>
+<script src="js/briefing.js?v=20261210-ocean2"></script>
+<script src="js/staff.js?v=20261210-ocean2"></script>
+<script src="js/chat.js?v=20261210-ocean2"></script>
+<script src="js/kanban.js?v=20261210-ocean2"></script>
+<script src="js/task-actions.js?v=20261210-ocean2"></script>
+<script src="js/dashboard.js?v=20261210-ocean2"></script>
+<script src="js/app.js?v=20261210-ocean2"></script>
 
 </body>
 </html>

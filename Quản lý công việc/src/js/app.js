@@ -285,6 +285,12 @@ document.addEventListener('DOMContentLoaded', () => {
     populateFilters();
     syncSidebarMonthHighlight();
 
+    // Guard against browser password manager autofilling search bars on load
+    ['searchInput', 'briefingSearchInput', 'staffSearchInput'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.value = '';
+    });
+
     // Search debounce
     const searchInput = document.getElementById('searchInput');
     if (searchInput) {
