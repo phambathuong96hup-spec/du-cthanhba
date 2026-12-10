@@ -42,8 +42,10 @@ function createEmptyBriefingPayload(dateStr = '') {
             secretaryTitle: userPosition || 'Dược sĩ',
             attendedCount: String(totalStaff),
             totalCount: String(totalStaff),
+            absentCount: '0',
             absentInfo: 'Không',
             absentReason: '',
+            absentEntries: [],
             invitedGuests: '',
             meetingDate: todayIso,
             location: 'Phòng giao ban Khoa Dược',
@@ -138,13 +140,100 @@ function createEmptyBriefingPayload(dateStr = '') {
     };
 }
 
+function calcAbsentCountFromAttendance(attendedCount, totalCount) {
+    const att = parseInt(String(attendedCount ?? '').trim(), 10);
+    const tot = parseInt(String(totalCount ?? '').trim(), 10);
+    if (!Number.isFinite(att) || !Number.isFinite(tot) || tot < 0 || att < 0) return 0;
+    return Math.max(0, tot - att);
+}
+
+function normalizeAbsentEntries(adm) {
+    const raw = adm && typeof adm === 'object' ? adm : {};
+    const expected = calcAbsentCountFromAttendance(raw.attendedCount, raw.totalCount);
+
+    let list = [];
+    if (Array.isArray(raw.absentEntries)) {
+        list = raw.absentEntries.map(item => ({
+            name: String(item?.name ?? '').trim(),
+            reason: String(item?.reason ?? '').trim(),
+        }));
+    } else {
+        const legacyInfo = String(raw.absentInfo ?? '').trim();
+        const legacyReason = String(raw.absentReason ?? '').trim();
+        const hasLegacyInfo = legacyInfo && legacyInfo.toLowerCase() !== 'không' && legacyInfo !== '0' && legacyInfo !== '—';
+        if (hasLegacyInfo || legacyReason) {
+            const names = hasLegacyInfo ? legacyInfo.split(/[,;\n]+/).map(s => s.trim()).filter(Boolean) : [];
+            const reasons = legacyReason ? legacyReason.split(/[;\n]+/).map(s => s.trim()).filter(Boolean) : [];
+            const count = Math.max(names.length, reasons.length, expected);
+            for (let i = 0; i < count; i++) {
+                list.push({
+                    name: names[i] || '',
+                    reason: reasons[i] || (reasons.length === 1 && count > 1 ? reasons[0] : ''),
+                });
+            }
+        }
+    }
+
+    while (list.length < expected) {
+        list.push({ name: '', reason: '' });
+    }
+    return list;
+}
+
+function summarizeAbsentEntries(entries) {
+    const list = Array.isArray(entries) ? entries : [];
+    if (list.length === 0) {
+        return { absentCount: '0', absentInfo: 'Không', absentReason: '' };
+    }
+    const named = list.map(e => String(e?.name || '').trim()).filter(Boolean);
+    const reasonParts = list.map((e, idx) => {
+        const n = String(e?.name || '').trim();
+        const r = String(e?.reason || '').trim();
+        if (n && r) return `${n} (${r})`;
+        if (r) return `#${idx + 1}: ${r}`;
+        return '';
+    }).filter(Boolean);
+
+    const absentInfo = named.length > 0
+        ? `${list.length} đ/c: ${named.join(', ')}`
+        : `${list.length} đ/c`;
+    return {
+        absentCount: String(list.length),
+        absentInfo,
+        absentReason: reasonParts.join('; '),
+    };
+}
+
+function formatBriefingAbsentHtml(adm) {
+    const entries = Array.isArray(adm?.absentEntries) ? adm.absentEntries : [];
+    if (entries.length === 0) {
+        return `- Vắng: ${escB(adm?.absentInfo || 'Không')}<br>- Lý do: ${escB(adm?.absentReason || '—')}`;
+    }
+    const lines = entries.map((item, idx) => {
+        const name = String(item?.name || '').trim();
+        const reason = String(item?.reason || '').trim();
+        const namePart = name ? `<b>${escB(name)}</b>` : `<i>Người vắng #${idx + 1}</i>`;
+        const reasonPart = reason ? ` — ${escB(reason)}` : '';
+        return `<div style="margin-top:2px">${idx + 1}. ${namePart}${reasonPart}</div>`;
+    }).join('');
+    return `- Vắng: <b>${entries.length}</b> đồng chí${lines}`;
+}
+
 function mergeBriefingPayload(rawPayload, dateStr = '') {
     const base = createEmptyBriefingPayload(dateStr);
     const p = rawPayload && typeof rawPayload === 'object' ? rawPayload : {};
     const sec = p.sections || {};
+    const mergedAdmin = { ...base.admin, ...(p.admin || {}) };
+    mergedAdmin.absentEntries = normalizeAbsentEntries(mergedAdmin);
+    const summary = summarizeAbsentEntries(mergedAdmin.absentEntries);
+    mergedAdmin.absentCount = summary.absentCount;
+    if (mergedAdmin.absentEntries.length > 0) {
+        mergedAdmin.absentInfo = summary.absentInfo;
+        mergedAdmin.absentReason = summary.absentReason;
+    }
 
     return {
-        admin: { ...base.admin, ...(p.admin || {}) },
+        admin: mergedAdmin,
         sections: {
             kho: {
                 ...base.sections.kho,
@@ -486,7 +575,7 @@ function buildBriefingDocumentHtml(briefing) {
                     Chức vụ: ${escB(adm.secretaryTitle)}
                 </td>
                 <td style="width:27%">- Tham dự: <b>${escB(adm.attendedCount)}/${escB(adm.totalCount)}</b></td>
-                <td style="width:28%">- Vắng: ${escB(adm.absentInfo || 'Không')}<br>- Lý do: ${escB(adm.absentReason || '—')}</td>
+                <td style="width:28%">${formatBriefingAbsentHtml(adm)}</td>
             </tr>
             <tr>
                 <td colspan="3">Thành phần mời tham dự khác (nếu có): ${escB(adm.invitedGuests || 'Không')}</td>
@@ -819,21 +908,44 @@ function renderBriefingEditorForm() {
                         <label class="form-label-custom">Chức vụ</label>
                         <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.secretaryTitle" id="briefSecretaryTitleInput" value="${escBAttr(adm.secretaryTitle)}">
                     </div>
-                    <div class="col-md-2 col-6">
+                    <div class="col-md-3 col-4">
                         <label class="form-label-custom">Tham dự</label>
-                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.attendedCount" value="${escBAttr(adm.attendedCount)}" placeholder="VD: 15">
+                        <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="briefAttendedInput" data-brief="admin.attendedCount" value="${escBAttr(adm.attendedCount)}" placeholder="VD: 15" oninput="syncBriefingAbsentFromCounts()">
                     </div>
-                    <div class="col-md-2 col-6">
+                    <div class="col-md-3 col-4">
                         <label class="form-label-custom">Tổng quân số</label>
-                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.totalCount" value="${escBAttr(adm.totalCount)}" placeholder="VD: 16">
+                        <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="briefTotalInput" data-brief="admin.totalCount" value="${escBAttr(adm.totalCount)}" placeholder="VD: 17" oninput="syncBriefingAbsentFromCounts()">
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label-custom">Vắng</label>
-                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.absentInfo" value="${escBAttr(adm.absentInfo)}">
+                    <div class="col-md-3 col-4">
+                        <label class="form-label-custom">Số người vắng</label>
+                        <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="briefAbsentCountInput" data-brief="admin.absentCount" value="${escBAttr(adm.absentEntries?.length || 0)}" placeholder="0" oninput="syncBriefingAbsentFromAbsentInput()">
                     </div>
-                    <div class="col-md-4">
-                        <label class="form-label-custom">Lý do vắng</label>
-                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.absentReason" value="${escBAttr(adm.absentReason)}">
+                    <div class="col-md-3 d-flex align-items-end">
+                        <button type="button" class="btn btn-sm btn-outline-success w-100 btn-rounded" onclick="addBriefingAbsentRow()">
+                            <i class="bi bi-person-dash me-1"></i>Thêm dòng vắng
+                        </button>
+                    </div>
+                    <div class="col-12">
+                        <div class="briefing-absent-box" id="briefAbsentBox">
+                            <div class="briefing-absent-head">
+                                <span class="small fw-bold" style="color:var(--text-main)"><i class="bi bi-people me-1 text-warning"></i>Chi tiết người vắng &amp; lý do</span>
+                                <span class="badge rounded-pill ${(adm.absentEntries?.length || 0) > 0 ? 'text-bg-warning' : 'text-bg-success'}" id="briefAbsentBadge">${(adm.absentEntries?.length || 0) > 0 ? `Vắng ${adm.absentEntries.length} người` : 'Đủ quân số (không có người vắng)'}</span>
+                            </div>
+                            <datalist id="briefAbsentStaffList">
+                                ${(typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF) ? [...new Set(ALL_STAFF)].sort((a, b) => a.localeCompare(b, 'vi')) : []).map(n => `<option value="${escBAttr(n)}"></option>`).join('')}
+                            </datalist>
+                            <datalist id="briefAbsentReasonList">
+                                <option value="Nghỉ phép"></option>
+                                <option value="Đi công tác"></option>
+                                <option value="Nghỉ bù trực"></option>
+                                <option value="Nghỉ ốm"></option>
+                                <option value="Đi học / Tập huấn"></option>
+                                <option value="Việc riêng"></option>
+                            </datalist>
+                            <div id="briefAbsentRowsList" class="briefing-absent-rows">
+                                ${renderBriefingAbsentRowsHtml(adm.absentEntries || [])}
+                            </div>
+                        </div>
                     </div>
                     <div class="col-12">
                         <label class="form-label-custom">Thành phần mời tham dự khác (nếu có)</label>
@@ -1228,6 +1340,130 @@ function syncBriefingDuration() {
     }
 }
 
+function renderBriefingAbsentRowHtml(index, entry = {}) {
+    const name = String(entry?.name ?? '');
+    const reason = String(entry?.reason ?? '');
+    return `
+        <div class="briefing-absent-row">
+            <span class="briefing-absent-idx">${index + 1}</span>
+            <input type="text" class="form-control form-control-sm form-control-custom" list="briefAbsentStaffList" data-absent-field="name" value="${escBAttr(name)}" placeholder="Chọn hoặc nhập tên người vắng #${index + 1}...">
+            <input type="text" class="form-control form-control-sm form-control-custom" list="briefAbsentReasonList" data-absent-field="reason" value="${escBAttr(reason)}" placeholder="Lý do vắng (VD: Nghỉ phép, Đi công tác...)">
+            <button type="button" class="btn btn-sm btn-outline-danger briefing-absent-del" onclick="removeBriefingAbsentRow(this)" title="Xóa dòng này" aria-label="Xóa dòng vắng"><i class="bi bi-x-lg"></i></button>
+        </div>
+    `;
+}
+
+function renderBriefingAbsentRowsHtml(entries) {
+    const list = Array.isArray(entries) ? entries : [];
+    if (list.length === 0) {
+        return `<div class="briefing-absent-empty text-muted small">Khi <b>Tổng quân số</b> lớn hơn <b>Tham dự</b> (hoặc tăng <b>Số người vắng</b>), hệ thống sẽ tự tạo đủ số dòng tương ứng để nhập tên và lý do vắng.</div>`;
+    }
+    return list.map((item, idx) => renderBriefingAbsentRowHtml(idx, item)).join('');
+}
+
+function readAbsentRowsFromDom() {
+    const listEl = document.getElementById('briefAbsentRowsList');
+    if (!listEl) return [];
+    return [...listEl.querySelectorAll('.briefing-absent-row')].map(row => ({
+        name: row.querySelector('[data-absent-field="name"]')?.value ?? '',
+        reason: row.querySelector('[data-absent-field="reason"]')?.value ?? '',
+    }));
+}
+
+function setAbsentRowsInDom(entries) {
+    const listEl = document.getElementById('briefAbsentRowsList');
+    if (!listEl) return;
+    listEl.innerHTML = renderBriefingAbsentRowsHtml(entries);
+    const badge = document.getElementById('briefAbsentBadge');
+    if (badge) {
+        if (entries.length > 0) {
+            badge.className = 'badge rounded-pill text-bg-warning';
+            badge.textContent = `Vắng ${entries.length} người`;
+        } else {
+            badge.className = 'badge rounded-pill text-bg-success';
+            badge.textContent = 'Đủ quân số (không có người vắng)';
+        }
+    }
+    const countInput = document.getElementById('briefAbsentCountInput');
+    if (countInput && document.activeElement !== countInput) {
+        countInput.value = String(entries.length);
+    }
+}
+
+function resizeAbsentEntries(currentEntries, targetCount) {
+    const safeTarget = Math.max(0, Math.min(50, Number(targetCount) || 0));
+    const next = currentEntries.map(e => ({ name: String(e?.name ?? ''), reason: String(e?.reason ?? '') }));
+    while (next.length < safeTarget) {
+        next.push({ name: '', reason: '' });
+    }
+    while (next.length > safeTarget) {
+        // Prefer removing trailing empty rows first
+        let emptyIdx = -1;
+        for (let i = next.length - 1; i >= 0; i--) {
+            if (!next[i].name.trim() && !next[i].reason.trim()) {
+                emptyIdx = i;
+                break;
+            }
+        }
+        if (emptyIdx >= 0) next.splice(emptyIdx, 1);
+        else next.pop();
+    }
+    return next;
+}
+
+function syncBriefingAbsentFromCounts() {
+    const attVal = document.getElementById('briefAttendedInput')?.value;
+    const totVal = document.getElementById('briefTotalInput')?.value;
+    const target = calcAbsentCountFromAttendance(attVal, totVal);
+    const current = readAbsentRowsFromDom();
+    const resized = resizeAbsentEntries(current, target);
+    setAbsentRowsInDom(resized);
+}
+
+function syncBriefingAbsentFromAbsentInput() {
+    const countEl = document.getElementById('briefAbsentCountInput');
+    const target = Math.max(0, Math.min(50, parseInt(String(countEl?.value ?? '0'), 10) || 0));
+    const current = readAbsentRowsFromDom();
+    const resized = resizeAbsentEntries(current, target);
+    setAbsentRowsInDom(resized);
+
+    const totEl = document.getElementById('briefTotalInput');
+    const attEl = document.getElementById('briefAttendedInput');
+    const tot = parseInt(String(totEl?.value ?? ''), 10);
+    if (attEl && Number.isFinite(tot) && tot >= 0) {
+        attEl.value = String(Math.max(0, tot - target));
+    }
+}
+
+function addBriefingAbsentRow() {
+    const current = readAbsentRowsFromDom();
+    current.push({ name: '', reason: '' });
+    setAbsentRowsInDom(current);
+    const countEl = document.getElementById('briefAbsentCountInput');
+    if (countEl) countEl.value = String(current.length);
+    const totEl = document.getElementById('briefTotalInput');
+    const attEl = document.getElementById('briefAttendedInput');
+    const tot = parseInt(String(totEl?.value ?? ''), 10);
+    if (attEl && Number.isFinite(tot) && tot >= 0) {
+        attEl.value = String(Math.max(0, tot - current.length));
+    }
+}
+
+function removeBriefingAbsentRow(btn) {
+    const row = btn?.closest('.briefing-absent-row');
+    if (row) row.remove();
+    const remaining = readAbsentRowsFromDom();
+    setAbsentRowsInDom(remaining);
+    const countEl = document.getElementById('briefAbsentCountInput');
+    if (countEl) countEl.value = String(remaining.length);
+    const totEl = document.getElementById('briefTotalInput');
+    const attEl = document.getElementById('briefAttendedInput');
+    const tot = parseInt(String(totEl?.value ?? ''), 10);
+    if (attEl && Number.isFinite(tot) && tot >= 0) {
+        attEl.value = String(Math.max(0, tot - remaining.length));
+    }
+}
+
 async function prefillComplianceIntoBriefing() {
     if ((!globalCompliance || globalCompliance.length === 0) && typeof loadCompliance === 'function') {
         await loadCompliance(true);
@@ -1282,6 +1518,16 @@ function collectBriefingPayloadFromForm() {
         listsMap[key].push(el.value ?? '');
     });
     Object.keys(listsMap).forEach(key => setNested(key, listsMap[key]));
+
+    const absentRows = [...container.querySelectorAll('.briefing-absent-row')].map(row => ({
+        name: String(row.querySelector('[data-absent-field="name"]')?.value ?? '').trim(),
+        reason: String(row.querySelector('[data-absent-field="reason"]')?.value ?? '').trim(),
+    }));
+    payload.admin.absentEntries = absentRows;
+    const summary = summarizeAbsentEntries(absentRows);
+    payload.admin.absentCount = summary.absentCount;
+    payload.admin.absentInfo = summary.absentInfo;
+    payload.admin.absentReason = summary.absentReason;
 
     return payload;
 }
@@ -2617,7 +2863,7 @@ function briefingToExportTables(briefing) {
         { 'Mục': 'Bắt đầu - Kết thúc', 'Giá trị': `${adm.startTime} - ${adm.endTime} (${computeBriefingDuration(adm.startTime, adm.endTime) || adm.durationText})` },
         { 'Mục': 'Chủ trì', 'Giá trị': `${adm.chairName} (${adm.chairTitle})` },
         { 'Mục': 'Thư ký', 'Giá trị': `${adm.secretaryName} (${adm.secretaryTitle})` },
-        { 'Mục': 'Tham dự / Tổng', 'Giá trị': `${adm.attendedCount}/${adm.totalCount} (Vắng: ${adm.absentInfo} - ${adm.absentReason})` },
+        { 'Mục': 'Tham dự / Tổng', 'Giá trị': `${adm.attendedCount}/${adm.totalCount} (Vắng: ${adm.absentInfo}${adm.absentReason ? ' — ' + adm.absentReason : ''})` },
         { 'Mục': 'Thành phần mời khác', 'Giá trị': adm.invitedGuests || 'Không' },
         { 'Mục': 'Link Google Drive', 'Giá trị': briefing.driveFileUrl || 'Chưa lưu Drive' },
     ];

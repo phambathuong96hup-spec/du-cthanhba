@@ -2017,6 +2017,75 @@ input[type="range"]::-webkit-slider-thumb:hover {
     margin-bottom: 6px;
 }
 
+.briefing-absent-box {
+    border: 1px solid var(--border-color);
+    border-radius: 12px;
+    background: var(--bg-body);
+    padding: 12px 14px;
+}
+
+.briefing-absent-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+}
+
+.briefing-absent-rows {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.briefing-absent-row {
+    display: grid;
+    grid-template-columns: 28px minmax(170px, 1fr) minmax(200px, 1.35fr) 34px;
+    gap: 8px;
+    align-items: center;
+}
+
+.briefing-absent-idx {
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    background: var(--primary-bg);
+    color: var(--primary-dark);
+    font-size: 0.74rem;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+[data-theme="dark"] .briefing-absent-idx {
+    color: var(--primary-light);
+}
+
+.briefing-absent-del {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 8px;
+}
+
+.briefing-absent-empty {
+    padding: 6px 2px 2px;
+}
+
+@media (max-width: 767px) {
+    .briefing-absent-row {
+        grid-template-columns: 26px 1fr 34px;
+    }
+    .briefing-absent-row [data-absent-field="reason"] {
+        grid-column: 2 / 4;
+    }
+}
+
 .briefing-nav-pills {
     display: flex;
     gap: 6px;

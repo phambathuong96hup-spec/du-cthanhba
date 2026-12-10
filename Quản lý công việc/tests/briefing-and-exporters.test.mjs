@@ -414,4 +414,61 @@ vm.runInContext(`
   assert.equal(thinArr[(0 * 10 + 0) * 4 + 3], 0, 'Far transparent background must stay completely transparent');
 }
 
+// 9. Test dynamic multi-row absent entries based on attendance delta (e.g. 15/17 -> 2 rows)
+{
+  assert.equal(sandbox.calcAbsentCountFromAttendance('15', '17'), 2);
+  assert.equal(sandbox.calcAbsentCountFromAttendance('17', '17'), 0);
+  assert.equal(sandbox.calcAbsentCountFromAttendance('18', '17'), 0);
+
+  const mergedTwo = sandbox.mergeBriefingPayload({
+    admin: { attendedCount: '15', totalCount: '17' }
+  }, '2026-12-10');
+  assert.equal(mergedTwo.admin.absentEntries.length, 2, '15/17 attendance must auto-generate 2 absent entry rows');
+
+  const resizedUp = sandbox.resizeAbsentEntries(
+    [{ name: 'Nguyễn Văn A', reason: 'Nghỉ phép' }],
+    4
+  );
+  assert.equal(resizedUp.length, 4);
+  assert.equal(resizedUp[0].name, 'Nguyễn Văn A');
+
+  const resizedDown = sandbox.resizeAbsentEntries(
+    [
+      { name: 'Nguyễn Văn A', reason: 'Nghỉ phép' },
+      { name: '', reason: '' },
+      { name: 'Trần Thị B', reason: 'Đi công tác' },
+    ],
+    2
+  );
+  assert.equal(resizedDown.length, 2);
+  assert.equal(resizedDown[0].name, 'Nguyễn Văn A');
+  assert.equal(resizedDown[1].name, 'Trần Thị B', 'Shrinking rows must drop empty row before filled rows');
+
+  const mergedFilled = sandbox.mergeBriefingPayload({
+    admin: {
+      attendedCount: '15',
+      totalCount: '17',
+      absentEntries: [
+        { name: 'Nguyễn Văn A', reason: 'Nghỉ phép' },
+        { name: 'Trần Thị B', reason: 'Đi công tác' },
+      ],
+    },
+  }, '2026-12-10');
+  assert.equal(mergedFilled.admin.absentCount, '2');
+  assert.equal(mergedFilled.admin.absentInfo.includes('Nguyễn Văn A'), true);
+  assert.equal(mergedFilled.admin.absentReason.includes('Đi công tác'), true);
+
+  const html = sandbox.buildBriefingDocumentHtml({
+    id: 'BB-ABSENT',
+    meetingDate: '2026-12-10',
+    title: 'Biên bản vắng 2 người',
+    status: 'Draft',
+    payload: mergedFilled,
+  });
+  assert.equal(html.includes('<b>2</b> đồng chí'), true);
+  assert.equal(html.includes('Nguyễn Văn A'), true);
+  assert.equal(html.includes('Trần Thị B'), true);
+  assert.equal(html.includes('Đi công tác'), true);
+}
+
 console.log('quan-ly-cong-viec briefing and exporter tests passed');
