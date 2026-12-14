@@ -2012,9 +2012,120 @@ input[type="range"]::-webkit-slider-thumb:hover {
 
 .briefing-dynamic-row {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: 8px;
     margin-bottom: 6px;
+}
+
+.briefing-dynamic-row .badge {
+    margin-top: 6px;
+}
+
+.briefing-dynamic-row > button {
+    margin-top: 2px;
+    flex-shrink: 0;
+}
+
+textarea.briefing-autogrow {
+    min-height: 36px;
+    line-height: 1.5;
+    resize: vertical;
+    overflow-y: hidden;
+    white-space: pre-wrap;
+    word-break: break-word;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+textarea.briefing-autogrow[rows="1"] {
+    padding-top: 6px;
+    padding-bottom: 6px;
+}
+
+.briefing-editor-sticky-bar {
+    position: sticky;
+    top: -16px;
+    z-index: 15;
+    background: var(--surface);
+    padding: 10px 0 8px;
+    border-bottom: 1px solid var(--border-light);
+    margin-top: -8px;
+}
+
+.briefing-editor-meta-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 6px;
+    font-size: 0.74rem;
+    color: var(--text-light);
+}
+
+.briefing-editor-tip code {
+    background: var(--bg-body);
+    padding: 1px 5px;
+    border-radius: 4px;
+    color: var(--primary-dark);
+    font-weight: 700;
+}
+
+[data-theme="dark"] .briefing-editor-tip code {
+    color: var(--primary-light);
+}
+
+.briefing-progress-pill,
+.briefing-autosave-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+    background: var(--bg-body);
+    border: 1px solid var(--border-color);
+    color: var(--text-secondary);
+}
+
+.briefing-progress-pill.is-complete {
+    background: var(--success-bg);
+    border-color: var(--success);
+    color: #15803d;
+}
+
+[data-theme="dark"] .briefing-progress-pill.is-complete {
+    color: #4ade80;
+}
+
+.briefing-nav-pill.has-content {
+    position: relative;
+    padding-right: 22px;
+}
+
+.briefing-nav-pill.has-content::after {
+    content: '';
+    position: absolute;
+    right: 8px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: #10b981;
+}
+
+.briefing-recovery-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--warning-bg);
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    color: var(--text-main);
 }
 
 .briefing-absent-box {

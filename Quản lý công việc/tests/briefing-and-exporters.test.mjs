@@ -471,4 +471,42 @@ vm.runInContext(`
   assert.equal(html.includes('Đi công tác'), true);
 }
 
+// 10. Test multiline preservation (nl2br) and smart bullet Enter continuation
+{
+  const contDash = sandbox.computeBulletEnterContinuation('- Thuốc A', 9, 9);
+  assert.equal(contDash.nextValue, '- Thuốc A\n- ');
+  assert.equal(contDash.nextCursor, 12);
+
+  const clearEmptyDash = sandbox.computeBulletEnterContinuation('- Thuốc A\n- ', 12, 12);
+  assert.equal(clearEmptyDash.nextValue, '- Thuốc A\n');
+  assert.equal(clearEmptyDash.nextCursor, 10);
+
+  const contNumber = sandbox.computeBulletEnterContinuation('1. Kiểm tra kho', 15, 15);
+  assert.equal(contNumber.nextValue, '1. Kiểm tra kho\n2. ');
+  assert.equal(contNumber.nextCursor, 19);
+
+  const plainLine = sandbox.computeBulletEnterContinuation('Ghi chú thường', 14, 14);
+  assert.equal(plainLine, null);
+
+  const mlPayload = sandbox.createEmptyBriefingPayload('2026-12-14');
+  mlPayload.admin.invitedGuests = 'BS A - PGĐ\nĐD B - Phòng ĐD';
+  mlPayload.sections.kho.outOfStock = ['Paracetamol 500mg\nLô sắp hết'];
+  mlPayload.sections.cungUng.delayedItems = 'Cefuroxim\nAmoxicillin';
+  mlPayload.sections.thongKe.catalogUpdate = 'Cập nhật giá thầu quý 4\nÁnh xạ mã BHYT mới';
+  mlPayload.sections.truyenThong.topics = 'Bài 1: Kháng sinh\nBài 2: Tăng huyết áp';
+
+  const mlHtml = sandbox.buildBriefingDocumentHtml({
+    id: 'BB-ML',
+    meetingDate: '2026-12-14',
+    title: 'Biên bản nhiều dòng',
+    status: 'Draft',
+    payload: mlPayload,
+  });
+  assert.equal(mlHtml.includes('BS A - PGĐ<br>ĐD B - Phòng ĐD'), true, 'invitedGuests must preserve line breaks');
+  assert.equal(mlHtml.includes('Paracetamol 500mg<br>Lô sắp hết'), true, 'outOfStock items must preserve line breaks');
+  assert.equal(mlHtml.includes('Cefuroxim<br>Amoxicillin'), true, 'delayedItems must preserve line breaks');
+  assert.equal(mlHtml.includes('Cập nhật giá thầu quý 4<br>Ánh xạ mã BHYT mới'), true, 'catalogUpdate must preserve line breaks');
+  assert.equal(mlHtml.includes('Bài 1: Kháng sinh<br>Bài 2: Tăng huyết áp'), true, 'topics must preserve line breaks');
+}
+
 console.log('quan-ly-cong-viec briefing and exporter tests passed');

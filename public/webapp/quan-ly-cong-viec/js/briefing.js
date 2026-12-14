@@ -501,7 +501,7 @@ function buildBriefingDocumentHtml(briefing) {
     const fmtList = (arr) => {
         const items = (Array.isArray(arr) ? arr : []).map(v => String(v || '').trim()).filter(Boolean);
         if (items.length === 0) return '<span style="color:#64748b"><i>Không có</i></span>';
-        return items.map((v, i) => `${i + 1}. ${escB(v)}`).join('<br>');
+        return items.map((v, i) => `${i + 1}. ${nl2br(v)}`).join('<br>');
     };
 
     const row = (tt, contentHtml, issues, solution) => `
@@ -578,7 +578,7 @@ function buildBriefingDocumentHtml(briefing) {
                 <td style="width:28%">${formatBriefingAbsentHtml(adm)}</td>
             </tr>
             <tr>
-                <td colspan="3">Thành phần mời tham dự khác (nếu có): ${escB(adm.invitedGuests || 'Không')}</td>
+                <td colspan="3">Thành phần mời tham dự khác (nếu có): ${nl2br(adm.invitedGuests) || 'Không'}</td>
             </tr>
             <tr>
                 <td>Thời gian họp: Ngày <b>${escB(formatBriefingDateVN(adm.meetingDate || briefing?.meetingDate))}</b></td>
@@ -620,10 +620,10 @@ function buildBriefingDocumentHtml(briefing) {
             ${row('', `
                 <b>1. Tiến độ mua sắm, đấu thầu & Hợp đồng:</b><br>
                 - Tình hình gọi hàng & giao hàng của NCC: ${chk(cu.deliveryStatus, 'Đầy đủ, đúng hạn')} Đầy đủ, đúng hạn &nbsp; ${chk(cu.deliveryStatus, 'Giao thiếu/chậm')} Giao thiếu/chậm
-                ${cu.delayedItems ? `<br>(Mặt hàng: ${escB(cu.delayedItems)})` : ''}<br><br>
+                ${cu.delayedItems ? `<br>(Mặt hàng: ${nl2br(cu.delayedItems)})` : ''}<br><br>
                 <b>2. Thuốc/VTYT thiếu, nguy cơ thiếu & Phương án thay thế:</b><br>
-                - Mặt hàng hết hàng / Đứt gãy nguồn cung: ${escB(cu.shortageItems || 'Không')}<br>
-                - Phương án thay thế, mua sắm bổ sung / điều phối: ${escB(cu.replacementPlan || 'Không')}
+                - Mặt hàng hết hàng / Đứt gãy nguồn cung: ${nl2br(cu.shortageItems) || 'Không'}<br>
+                - Phương án thay thế, mua sắm bổ sung / điều phối: ${nl2br(cu.replacementPlan) || 'Không'}
             `, cu.issues, cu.solution)}
 
             <tr class="doc-dept-row">
@@ -632,12 +632,12 @@ function buildBriefingDocumentHtml(briefing) {
             </tr>
             ${row('', `
                 <b>1. Rà soát đơn/y lệnh:</b> Tổng cỡ mẫu: <b>${escB(dls.sampleTotal || '0')}</b> (Ngoại trú: ${escB(dls.sampleOutpatient || '0')} | Nội trú: ${escB(dls.sampleInpatient || '0')})<br>
-                - Bác sĩ vi phạm nhiều nhất: ${escB(dls.topDoctor || 'Không')} | Khoa: ${escB(dls.topDepartment || 'Không')}<br>
+                - Bác sĩ vi phạm nhiều nhất: ${nl2br(dls.topDoctor) || 'Không'} | Khoa: ${nl2br(dls.topDepartment) || 'Không'}<br>
                 <b>2. Theo dõi ADR, Tương tác thuốc & Sai sót:</b> Báo cáo ADR trong kỳ: <b>${escB(dls.adrCount || '0')}</b> ca (Đã gửi báo cáo quốc gia: <b>${escB(dls.adrNationalCount || '0')}</b> ca)<br>
                 <b>- Đi buồng lâm sàng:</b> Tổng số: ${escB(dls.roundTotal || '0')} ca | Số ca can thiệp: ${escB(dls.roundIntervened || '0')} ca | BS đồng thuận: ${escB(dls.roundAgreed || '0')} ca<br>
-                Nội dung can thiệp chính: ${nl2br(dls.interventionContent || '—')}<br>
+                Nội dung can thiệp chính: ${nl2br(dls.interventionContent) || '—'}<br>
                 Hội chẩn chuyên môn & đi buồng cùng khoa LS: ${escB(dls.consultCount || '0')} lượt/tháng<br>
-                <b>- Công tác thông tin thuốc:</b> Bản tin DLS / Cảnh báo đã phát hành: ${escB(dls.bulletinCount || '0')} bản (Nội dung: ${escB(dls.bulletinContent || '—')})
+                <b>- Công tác thông tin thuốc:</b> Bản tin DLS / Cảnh báo đã phát hành: ${escB(dls.bulletinCount || '0')} bản (Nội dung: ${nl2br(dls.bulletinContent) || '—'})
                 ${dls.other ? `<br><b>- Công tác thường quy khác:</b> ${nl2br(dls.other)}` : ''}
             `, dls.issues, dls.solution)}
 
@@ -648,9 +648,9 @@ function buildBriefingDocumentHtml(briefing) {
             ${row('', `
                 - Tiến độ nộp báo cáo định kỳ: ${chk(tk.reportTiming, 'Đúng hạn')} Đúng hạn &nbsp; ${chk(tk.reportTiming, 'Chậm')} Chậm<br>
                 - Đối chiếu dữ liệu HIS (Khoa Dược – Kho – TCKT / BHYT): ${chk(tk.hisReconcile, 'Khớp')} Khớp &nbsp; ${chk(tk.hisReconcile, 'Lệch')} Lệch
-                ${tk.hisNote ? ` (${escB(tk.hisNote)})` : ''}<br>
-                - Cập nhật danh mục thuốc/VTYT, giá thầu, ánh xạ mã BHYT: ${escB(tk.catalogUpdate || '—')}<br>
-                - Kiểm kê, kiểm nhập phát sinh: ${escB(tk.inventoryNote || 'Không')}
+                ${tk.hisNote ? ` (${nl2br(tk.hisNote)})` : ''}<br>
+                - Cập nhật danh mục thuốc/VTYT, giá thầu, ánh xạ mã BHYT: ${nl2br(tk.catalogUpdate) || '—'}<br>
+                - Kiểm kê, kiểm nhập phát sinh: ${nl2br(tk.inventoryNote) || 'Không'}
             `, tk.issues, tk.solution)}
 
             <tr class="doc-dept-row">
@@ -659,11 +659,11 @@ function buildBriefingDocumentHtml(briefing) {
             </tr>
             ${row('', `
                 <b>1. Hoạt động bán lẻ & Phục vụ người bệnh:</b> ${chk(nt.customerFeedback, 'Không có góp ý')} Không có góp ý &nbsp; ${chk(nt.customerFeedback, 'Có góp ý')} Có góp ý
-                ${nt.feedbackDetail ? ` (${escB(nt.feedbackDetail)})` : ''}<br>
-                - Mặt hàng hết, sắp hết cần bổ sung gấp: ${escB(nt.urgentItems || 'Không')}<br>
-                - Mặt hàng cận hạn (&lt; 6 tháng) cần đẩy mạnh tư vấn/luân chuyển: ${escB(nt.nearExpiryItems || 'Không')}<br>
+                ${nt.feedbackDetail ? ` (${nl2br(nt.feedbackDetail)})` : ''}<br>
+                - Mặt hàng hết, sắp hết cần bổ sung gấp: ${nl2br(nt.urgentItems) || 'Không'}<br>
+                - Mặt hàng cận hạn (&lt; 6 tháng) cần đẩy mạnh tư vấn/luân chuyển: ${nl2br(nt.nearExpiryItems) || 'Không'}<br>
                 - Cập nhật hóa đơn điện tử & kiểm kê tiền – hàng/báo cáo tháng: ${chk(nt.invoiceStatus, 'Đầy đủ, khớp')} Đầy đủ, khớp &nbsp; ${chk(nt.invoiceStatus, 'Vướng mắc')} Vướng mắc
-                ${nt.invoiceNote ? ` (${escB(nt.invoiceNote)})` : ''}
+                ${nt.invoiceNote ? ` (${nl2br(nt.invoiceNote)})` : ''}
             `, nt.issues, nt.solution)}
 
             <tr class="doc-dept-row">
@@ -672,7 +672,7 @@ function buildBriefingDocumentHtml(briefing) {
             </tr>
             ${row('', `
                 - Kết quả kiểm tra 5S chung: ${chk(f5s.result, 'Đạt')} Đạt &nbsp; ${chk(f5s.result, 'Cần nhắc nhở')} Cần nhắc nhở
-                ${f5s.remindTarget ? ` (Khu vực/DS: ${escB(f5s.remindTarget)})` : ''}
+                ${f5s.remindTarget ? ` (Khu vực/DS: ${nl2br(f5s.remindTarget)})` : ''}
             `, f5s.issues, f5s.solution)}
 
             <tr class="doc-dept-row">
@@ -680,10 +680,10 @@ function buildBriefingDocumentHtml(briefing) {
                 <td colspan="3">Công tác truyền thông (Người báo cáo: ${escB(tt.reporter || '……………')}) — Thời gian báo cáo: 1 phút</td>
             </tr>
             ${row('', `
-                - Số bài truyền thông đã đăng (Facebook/Website): <b>${escB(tt.postCount || '0')}</b> bài (Chủ đề: ${escB(tt.topics || '—')})<br>
+                - Số bài truyền thông đã đăng (Facebook/Website): <b>${escB(tt.postCount || '0')}</b> bài (Chủ đề: ${nl2br(tt.topics) || '—'})<br>
                 - Tiến độ theo lịch phân công: ${chk(tt.scheduleStatus, 'Đúng tiến độ')} Đúng tiến độ &nbsp; ${chk(tt.scheduleStatus, 'Chậm/Chưa đăng')} Chậm/Chưa đăng
-                ${tt.delayReason ? ` (Lý do: ${escB(tt.delayReason)})` : ''}<br>
-                - Kế hoạch bài đăng kỳ tới / Đề xuất chuyên môn: ${nl2br(tt.nextPlan || '—')}
+                ${tt.delayReason ? ` (Lý do: ${nl2br(tt.delayReason)})` : ''}<br>
+                - Kế hoạch bài đăng kỳ tới / Đề xuất chuyên môn: ${nl2br(tt.nextPlan) || '—'}
             `, tt.issues, tt.solution)}
         </table>
 
@@ -747,10 +747,9 @@ function renderDynamicLinesHtml(groupKey, fieldKey, list) {
     return arr.map((val, idx) => `
         <div class="briefing-dynamic-row" data-list-row>
             <span class="badge bg-light text-dark border" style="min-width:26px">${idx + 1}</span>
-            <input type="text" class="form-control form-control-sm form-control-custom"
+            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow"
                 data-brief-list="${escBAttr(groupKey)}.${escBAttr(fieldKey)}"
-                value="${escBAttr(val)}"
-                placeholder="Nhập mục ${idx + 1}...">
+                placeholder="Nhập mục ${idx + 1} (Enter để xuống dòng)...">${escB(val)}</textarea>
             ${arr.length > 1 ? `<button type="button" class="btn btn-sm btn-outline-danger" onclick="removeBriefingListRow(this)" title="Xóa dòng"><i class="bi bi-x"></i></button>` : ''}
         </div>
     `).join('');
@@ -765,13 +764,18 @@ function addBriefingListRow(containerId, groupKey, fieldKey) {
     div.setAttribute('data-list-row', '');
     div.innerHTML = `
         <span class="badge bg-light text-dark border" style="min-width:26px">${count}</span>
-        <input type="text" class="form-control form-control-sm form-control-custom"
+        <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow"
             data-brief-list="${escBAttr(groupKey)}.${escBAttr(fieldKey)}"
-            value=""
-            placeholder="Nhập mục ${count}...">
+            placeholder="Nhập mục ${count} (Enter để xuống dòng)..."></textarea>
         <button type="button" class="btn btn-sm btn-outline-danger" onclick="removeBriefingListRow(this)" title="Xóa dòng"><i class="bi bi-x"></i></button>
     `;
     container.appendChild(div);
+    const ta = div.querySelector('textarea');
+    if (ta) {
+        autoResizeBriefingTextarea(ta);
+        ta.focus();
+    }
+    scheduleBriefingAutosave();
 }
 
 function removeBriefingListRow(btn) {
@@ -856,28 +860,54 @@ function renderBriefingEditorForm() {
         <div class="row g-2 mt-2">
             <div class="col-md-6">
                 <label class="form-label-custom">Vấn đề tồn tại / Lý do</label>
-                <textarea class="form-control form-control-sm form-control-custom" rows="2" data-brief="${escBAttr(key)}.issues" placeholder="Ghi vấn đề tồn tại hoặc lý do...">${escB(data.issues)}</textarea>
+                <textarea class="form-control form-control-sm form-control-custom briefing-autogrow" rows="2" data-brief="${escBAttr(key)}.issues" placeholder="Ghi vấn đề tồn tại hoặc lý do (Enter để xuống dòng)...">${escB(data.issues)}</textarea>
             </div>
             <div class="col-md-6">
                 <label class="form-label-custom">Giải pháp / Chỉ đạo của Chủ trì</label>
-                <textarea class="form-control form-control-sm form-control-custom" rows="2" data-brief="${escBAttr(key)}.solution" placeholder="Ghi giải pháp hoặc chỉ đạo của Chủ trì...">${escB(data.solution)}</textarea>
+                <textarea class="form-control form-control-sm form-control-custom briefing-autogrow" rows="2" data-brief="${escBAttr(key)}.solution" placeholder="Ghi giải pháp hoặc chỉ đạo của Chủ trì (Enter để xuống dòng)...">${escB(data.solution)}</textarea>
             </div>
         </div>
     `;
 
-    body.innerHTML = `
-        <div class="briefing-nav-pills mb-3">
-            <button type="button" class="briefing-nav-pill active" onclick="scrollBriefingSection('briefSec1', this)">Phần I. Hành chính</button>
-            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept1', this)">1. Tổ Kho</button>
-            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept2', this)">2. Cung ứng</button>
-            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept3', this)">3. Dược LS</button>
-            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept4', this)">4. Thống kê</button>
-            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept5', this)">5. Nhà thuốc</button>
-            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept6', this)">6. 5S</button>
-            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefDept7', this)">7. Truyền thông</button>
-            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefSecBC', this)">Phần II.B-C</button>
-            <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('briefSec3', this)">Phần III. Kết luận</button>
+    const savedDraftMeta = getBriefingAutosaveDraft(currentBriefingDraft.id);
+    const recoveryBannerHtml = savedDraftMeta ? `
+        <div class="briefing-recovery-banner mb-3" id="briefingRecoveryBanner">
+            <div class="d-flex align-items-center gap-2">
+                <i class="bi bi-clock-history text-warning fs-5"></i>
+                <div class="small">
+                    <b>Có bản nháp tự động lưu tạm</b> lúc ${escB(savedDraftMeta.savedAtDisplay || '')}. Bạn có muốn khôi phục không?
+                </div>
+            </div>
+            <div class="d-flex gap-2 flex-shrink-0">
+                <button type="button" class="btn btn-sm btn-warning fw-bold rounded-pill px-3" onclick="restoreBriefingAutosave()">Khôi phục</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="dismissBriefingAutosave()">Bỏ qua</button>
+            </div>
         </div>
+    ` : '';
+
+    body.innerHTML = `
+        <div class="briefing-editor-sticky-bar mb-3">
+            <div class="briefing-nav-pills">
+                <button type="button" class="briefing-nav-pill active" data-sec="briefSec1" onclick="scrollBriefingSection('briefSec1', this)">Phần I. Hành chính</button>
+                <button type="button" class="briefing-nav-pill" data-sec="briefDept1" data-dept-key="kho" onclick="scrollBriefingSection('briefDept1', this)">1. Tổ Kho</button>
+                <button type="button" class="briefing-nav-pill" data-sec="briefDept2" data-dept-key="cungUng" onclick="scrollBriefingSection('briefDept2', this)">2. Cung ứng</button>
+                <button type="button" class="briefing-nav-pill" data-sec="briefDept3" data-dept-key="duocLamSang" onclick="scrollBriefingSection('briefDept3', this)">3. Dược LS</button>
+                <button type="button" class="briefing-nav-pill" data-sec="briefDept4" data-dept-key="thongKe" onclick="scrollBriefingSection('briefDept4', this)">4. Thống kê</button>
+                <button type="button" class="briefing-nav-pill" data-sec="briefDept5" data-dept-key="nhaThuoc" onclick="scrollBriefingSection('briefDept5', this)">5. Nhà thuốc</button>
+                <button type="button" class="briefing-nav-pill" data-sec="briefDept6" data-dept-key="namS" onclick="scrollBriefingSection('briefDept6', this)">6. 5S</button>
+                <button type="button" class="briefing-nav-pill" data-sec="briefDept7" data-dept-key="truyenThong" onclick="scrollBriefingSection('briefDept7', this)">7. Truyền thông</button>
+                <button type="button" class="briefing-nav-pill" data-sec="briefSecBC" onclick="scrollBriefingSection('briefSecBC', this)">Phần II.B-C</button>
+                <button type="button" class="briefing-nav-pill" data-sec="briefSec3" onclick="scrollBriefingSection('briefSec3', this)">Phần III. Kết luận</button>
+            </div>
+            <div class="briefing-editor-meta-bar">
+                <span class="briefing-editor-tip"><i class="bi bi-arrow-return-left me-1"></i>Các ô nội dung tự giãn dòng khi bấm <b>Enter</b> (tự nối tiếp gạch đầu dòng <code>- </code>)</span>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="briefing-progress-pill" id="briefingDeptProgressPill">Đã điền 0/7 tổ</span>
+                    <span class="briefing-autosave-pill" id="briefingAutosaveStatus"><i class="bi bi-cloud-check me-1"></i>Tự lưu tạm đang bật</span>
+                </div>
+            </div>
+        </div>
+        ${recoveryBannerHtml}
 
         <div class="mb-3">
             <label class="form-label-custom">Tiêu đề biên bản</label>
@@ -949,7 +979,7 @@ function renderBriefingEditorForm() {
                     </div>
                     <div class="col-12">
                         <label class="form-label-custom">Thành phần mời tham dự khác (nếu có)</label>
-                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.invitedGuests" value="${escBAttr(adm.invitedGuests)}" placeholder="Nhập tên/chức vụ thành phần mời (nếu có)...">
+                        <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="admin.invitedGuests" placeholder="Nhập tên/chức vụ thành phần mời (Enter để xuống dòng nếu nhiều người)...">${escB(adm.invitedGuests)}</textarea>
                     </div>
                     <div class="col-md-3">
                         <label class="form-label-custom">Ngày họp</label>
@@ -1007,7 +1037,7 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-12">
                             <label class="form-label-custom">Vấn đề khác của kho (nếu có)</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.kho.other" value="${escBAttr(sec.kho.other)}" placeholder="Nhập vấn đề khác của kho...">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.kho.other" placeholder="Nhập vấn đề khác của kho (Enter để xuống dòng)...">${escB(sec.kho.other)}</textarea>
                         </div>
                     </div>
                     ${deptIssuesBlock('sections.kho', sec.kho)}
@@ -1031,15 +1061,15 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-md-8">
                             <label class="form-label-custom">Mặt hàng giao thiếu / chậm (nếu có)</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.cungUng.delayedItems" value="${escBAttr(sec.cungUng.delayedItems)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.cungUng.delayedItems" placeholder="Nhập danh sách mặt hàng giao thiếu/chậm (Enter để xuống dòng)...">${escB(sec.cungUng.delayedItems)}</textarea>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label-custom">2. Mặt hàng hết hàng / Đứt gãy nguồn cung từ nhà thầu</label>
-                            <textarea class="form-control form-control-sm form-control-custom" rows="2" data-brief="sections.cungUng.shortageItems">${escB(sec.cungUng.shortageItems)}</textarea>
+                            <textarea class="form-control form-control-sm form-control-custom briefing-autogrow" rows="2" data-brief="sections.cungUng.shortageItems" placeholder="Liệt kê từng mặt hàng hết/đứt gãy...">${escB(sec.cungUng.shortageItems)}</textarea>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label-custom">Phương án thuốc/VTYT thay thế, mua sắm bổ sung / điều phối nội bộ</label>
-                            <textarea class="form-control form-control-sm form-control-custom" rows="2" data-brief="sections.cungUng.replacementPlan">${escB(sec.cungUng.replacementPlan)}</textarea>
+                            <textarea class="form-control form-control-sm form-control-custom briefing-autogrow" rows="2" data-brief="sections.cungUng.replacementPlan" placeholder="Nhập phương án thay thế hoặc mua sắm bổ sung...">${escB(sec.cungUng.replacementPlan)}</textarea>
                         </div>
                     </div>
                     ${deptIssuesBlock('sections.cungUng', sec.cungUng)}
@@ -1068,11 +1098,11 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-md-3">
                             <label class="form-label-custom">BS vi phạm nhiều nhất</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.topDoctor" value="${escBAttr(sec.duocLamSang.topDoctor)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.duocLamSang.topDoctor" placeholder="Nhập tên bác sĩ...">${escB(sec.duocLamSang.topDoctor)}</textarea>
                         </div>
                         <div class="col-md-3">
                             <label class="form-label-custom">Khoa vi phạm nhiều nhất</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.topDepartment" value="${escBAttr(sec.duocLamSang.topDepartment)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.duocLamSang.topDepartment" placeholder="Nhập tên khoa...">${escB(sec.duocLamSang.topDepartment)}</textarea>
                         </div>
                         <div class="col-md-2 col-6">
                             <label class="form-label-custom">Số ca ADR</label>
@@ -1100,7 +1130,7 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-12">
                             <label class="form-label-custom">Nội dung can thiệp chính (liều dùng, đường dùng, trùng lặp, chống chỉ định...)</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.interventionContent" value="${escBAttr(sec.duocLamSang.interventionContent)}">
+                            <textarea rows="2" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.duocLamSang.interventionContent" placeholder="Nhập các nội dung can thiệp chính (Enter để xuống dòng từng ý)...">${escB(sec.duocLamSang.interventionContent)}</textarea>
                         </div>
                         <div class="col-md-3">
                             <label class="form-label-custom">Số bản tin DLS phát hành</label>
@@ -1108,11 +1138,11 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-md-9">
                             <label class="form-label-custom">Nội dung bản tin / cảnh báo an toàn thuốc</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.bulletinContent" value="${escBAttr(sec.duocLamSang.bulletinContent)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.duocLamSang.bulletinContent" placeholder="Nhập tiêu đề/nội dung bản tin hoặc cảnh báo an toàn thuốc...">${escB(sec.duocLamSang.bulletinContent)}</textarea>
                         </div>
                         <div class="col-12">
                             <label class="form-label-custom">Công tác thường quy khác (nếu có phát sinh)</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.duocLamSang.other" value="${escBAttr(sec.duocLamSang.other)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.duocLamSang.other" placeholder="Nhập công tác phát sinh khác (Enter để xuống dòng)...">${escB(sec.duocLamSang.other)}</textarea>
                         </div>
                     </div>
                     ${deptIssuesBlock('sections.duocLamSang', sec.duocLamSang)}
@@ -1143,15 +1173,15 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-md-6">
                             <label class="form-label-custom">Chi tiết lệch HIS (nếu có)</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.thongKe.hisNote" value="${escBAttr(sec.thongKe.hisNote)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.thongKe.hisNote" placeholder="Ghi chi tiết lệch HIS (Enter để xuống dòng)...">${escB(sec.thongKe.hisNote)}</textarea>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label-custom">Cập nhật danh mục thuốc/VTYT, giá thầu, ánh xạ mã BHYT</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.thongKe.catalogUpdate" value="${escBAttr(sec.thongKe.catalogUpdate)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.thongKe.catalogUpdate" placeholder="Nhập nội dung cập nhật danh mục, giá thầu...">${escB(sec.thongKe.catalogUpdate)}</textarea>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label-custom">Kiểm kê, kiểm nhập: vấn đề phát sinh (hạn dùng/lô/SL)</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.thongKe.inventoryNote" value="${escBAttr(sec.thongKe.inventoryNote)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.thongKe.inventoryNote" placeholder="Nhập vấn đề phát sinh khi kiểm kê, kiểm nhập...">${escB(sec.thongKe.inventoryNote)}</textarea>
                         </div>
                     </div>
                     ${deptIssuesBlock('sections.thongKe', sec.thongKe)}
@@ -1175,15 +1205,15 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-md-8">
                             <label class="form-label-custom">Nội dung góp ý (nếu có)</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.nhaThuoc.feedbackDetail" value="${escBAttr(sec.nhaThuoc.feedbackDetail)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.nhaThuoc.feedbackDetail" placeholder="Ghi nhận phản hồi của người bệnh (Enter để xuống dòng)...">${escB(sec.nhaThuoc.feedbackDetail)}</textarea>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label-custom">Mặt hàng hết, sắp hết cần bổ sung gấp</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.nhaThuoc.urgentItems" value="${escBAttr(sec.nhaThuoc.urgentItems)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.nhaThuoc.urgentItems" placeholder="Liệt kê mặt hàng cần bổ sung gấp...">${escB(sec.nhaThuoc.urgentItems)}</textarea>
                         </div>
                         <div class="col-md-6">
                             <label class="form-label-custom">Mặt hàng cận hạn (&lt; 6 tháng) cần luân chuyển</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.nhaThuoc.nearExpiryItems" value="${escBAttr(sec.nhaThuoc.nearExpiryItems)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.nhaThuoc.nearExpiryItems" placeholder="Liệt kê mặt hàng cận hạn cần tư vấn/luân chuyển...">${escB(sec.nhaThuoc.nearExpiryItems)}</textarea>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label-custom">Hóa đơn điện tử & kiểm kê tiền - hàng</label>
@@ -1194,7 +1224,7 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-md-8">
                             <label class="form-label-custom">Chi tiết vướng mắc (nếu có)</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.nhaThuoc.invoiceNote" value="${escBAttr(sec.nhaThuoc.invoiceNote)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.nhaThuoc.invoiceNote" placeholder="Ghi chi tiết vướng mắc hóa đơn/kiểm kê...">${escB(sec.nhaThuoc.invoiceNote)}</textarea>
                         </div>
                     </div>
                     ${deptIssuesBlock('sections.nhaThuoc', sec.nhaThuoc)}
@@ -1218,7 +1248,7 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-md-8">
                             <label class="form-label-custom">Khu vực / Dược sĩ cần nhắc nhở (nếu có)</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.namS.remindTarget" value="${escBAttr(sec.namS.remindTarget)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.namS.remindTarget" placeholder="Nhập khu vực hoặc dược sĩ cần nhắc nhở (Enter để xuống dòng)...">${escB(sec.namS.remindTarget)}</textarea>
                         </div>
                     </div>
                     ${deptIssuesBlock('sections.namS', sec.namS)}
@@ -1239,7 +1269,7 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-md-9">
                             <label class="form-label-custom">Chủ đề đã đăng</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.truyenThong.topics" value="${escBAttr(sec.truyenThong.topics)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.truyenThong.topics" placeholder="Nhập từng chủ đề đã đăng (Enter để xuống dòng)...">${escB(sec.truyenThong.topics)}</textarea>
                         </div>
                         <div class="col-md-4">
                             <label class="form-label-custom">Tiến độ theo lịch phân công</label>
@@ -1250,11 +1280,11 @@ function renderBriefingEditorForm() {
                         </div>
                         <div class="col-md-8">
                             <label class="form-label-custom">Lý do chậm / chưa đăng (nếu có)</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.truyenThong.delayReason" value="${escBAttr(sec.truyenThong.delayReason)}">
+                            <textarea rows="1" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.truyenThong.delayReason" placeholder="Nhập lý do chậm/chưa đăng...">${escB(sec.truyenThong.delayReason)}</textarea>
                         </div>
                         <div class="col-12">
                             <label class="form-label-custom">Kế hoạch bài đăng kỳ tới / Đề xuất chủ đề chuyên môn</label>
-                            <input type="text" class="form-control form-control-sm form-control-custom" data-brief="sections.truyenThong.nextPlan" value="${escBAttr(sec.truyenThong.nextPlan)}">
+                            <textarea rows="2" class="form-control form-control-sm form-control-custom briefing-autogrow" data-brief="sections.truyenThong.nextPlan" placeholder="Nhập kế hoạch bài đăng kỳ tới hoặc đề xuất chủ đề (Enter để xuống dòng)...">${escB(sec.truyenThong.nextPlan)}</textarea>
                         </div>
                     </div>
                     ${deptIssuesBlock('sections.truyenThong', sec.truyenThong)}
@@ -1271,11 +1301,11 @@ function renderBriefingEditorForm() {
             <div class="p-3 row g-3">
                 <div class="col-md-6">
                     <label class="form-label-custom">B. Triển khai chỉ thị, nghị quyết cấp trên (5 phút)</label>
-                    <textarea class="form-control form-control-custom" rows="4" data-brief="partB" placeholder="Nhập các văn bản, chỉ thị, nghị quyết mới cần triển khai...">${escB(p.partB)}</textarea>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="4" data-brief="partB" placeholder="Nhập các văn bản, chỉ thị, nghị quyết mới cần triển khai...">${escB(p.partB)}</textarea>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label-custom">C. Ý kiến đề xuất các Dược sĩ (3 phút)</label>
-                    <textarea class="form-control form-control-custom" rows="4" data-brief="partC" placeholder="Ghi nhận ý kiến, đề xuất của các Dược sĩ trong khoa...">${escB(p.partC)}</textarea>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="4" data-brief="partC" placeholder="Ghi nhận ý kiến, đề xuất của các Dược sĩ trong khoa...">${escB(p.partC)}</textarea>
                 </div>
             </div>
         </div>
@@ -1294,19 +1324,233 @@ function renderBriefingEditorForm() {
             <div class="p-3 row g-3">
                 <div class="col-12">
                     <label class="form-label-custom">1. Kết luận chung</label>
-                    <textarea class="form-control form-control-custom" rows="3" data-brief="conclusion.general" placeholder="Kết luận chung của Chủ trì cuộc họp...">${escB(p.conclusion.general)}</textarea>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="3" data-brief="conclusion.general" placeholder="Kết luận chung của Chủ trì cuộc họp...">${escB(p.conclusion.general)}</textarea>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label-custom">2. Khen thưởng</label>
-                    <textarea class="form-control form-control-custom" rows="3" id="briefConclusionRewards" data-brief="conclusion.rewards" placeholder="Ghi nhận khen thưởng...">${escB(p.conclusion.rewards)}</textarea>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="3" id="briefConclusionRewards" data-brief="conclusion.rewards" placeholder="Ghi nhận khen thưởng...">${escB(p.conclusion.rewards)}</textarea>
                 </div>
                 <div class="col-md-6">
                     <label class="form-label-custom">3. Vi phạm</label>
-                    <textarea class="form-control form-control-custom" rows="3" id="briefConclusionViolations" data-brief="conclusion.violations" placeholder="Ghi nhận vi phạm / nhắc nhở...">${escB(p.conclusion.violations)}</textarea>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="3" id="briefConclusionViolations" data-brief="conclusion.violations" placeholder="Ghi nhận vi phạm / nhắc nhở...">${escB(p.conclusion.violations)}</textarea>
                 </div>
             </div>
         </div>
     `;
+
+    initBriefingEditorUX();
+}
+
+/* ── Smart Auto-Grow Textareas, Bullet Enter, Dept Progress & Local Auto-Save ── */
+let briefingAutosaveTimer = null;
+let briefingModalShownBound = false;
+
+function autoResizeBriefingTextarea(el) {
+    if (!el || el.tagName !== 'TEXTAREA') return;
+    el.style.height = 'auto';
+    const maxH = 340;
+    const nextH = Math.min(maxH, Math.max(el.scrollHeight + 2, 34));
+    el.style.height = `${nextH}px`;
+    el.style.overflowY = el.scrollHeight > maxH ? 'auto' : 'hidden';
+}
+
+function resizeAllBriefingTextareas() {
+    const body = document.getElementById('briefingEditorBody');
+    if (!body) return;
+    body.querySelectorAll('textarea.briefing-autogrow').forEach(autoResizeBriefingTextarea);
+}
+
+function computeBulletEnterContinuation(value, selStart, selEnd) {
+    const text = String(value ?? '');
+    const lineStart = text.lastIndexOf('\n', Math.max(0, selStart - 1)) + 1;
+    const lineBeforeCursor = text.slice(lineStart, selStart);
+
+    // Match "- ", "+ ", "• ", or "1. " with optional leading spaces
+    const bulletMatch = lineBeforeCursor.match(/^(\s*)([-+•])\s+(.*)$/);
+    if (bulletMatch) {
+        const [, indent, sym, content] = bulletMatch;
+        if (!content.trim() && selStart === selEnd) {
+            // Empty bullet line -> clear bullet prefix cleanly
+            return {
+                nextValue: text.slice(0, lineStart) + text.slice(selEnd),
+                nextCursor: lineStart,
+            };
+        }
+        const insertion = `\n${indent}${sym} `;
+        return {
+            nextValue: text.slice(0, selStart) + insertion + text.slice(selEnd),
+            nextCursor: selStart + insertion.length,
+        };
+    }
+
+    const numMatch = lineBeforeCursor.match(/^(\s*)(\d+)\.\s+(.*)$/);
+    if (numMatch) {
+        const [, indent, numStr, content] = numMatch;
+        if (!content.trim() && selStart === selEnd) {
+            return {
+                nextValue: text.slice(0, lineStart) + text.slice(selEnd),
+                nextCursor: lineStart,
+            };
+        }
+        const insertion = `\n${indent}${Number(numStr) + 1}. `;
+        return {
+            nextValue: text.slice(0, selStart) + insertion + text.slice(selEnd),
+            nextCursor: selStart + insertion.length,
+        };
+    }
+
+    return null;
+}
+
+function handleBriefingTextareaKeydown(e) {
+    const el = e.target;
+    if (!el || el.tagName !== 'TEXTAREA' || !el.classList.contains('briefing-autogrow')) return;
+    if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+
+    const result = computeBulletEnterContinuation(el.value, el.selectionStart, el.selectionEnd);
+    if (!result) return;
+
+    e.preventDefault();
+    el.value = result.nextValue;
+    el.setSelectionRange(result.nextCursor, result.nextCursor);
+    autoResizeBriefingTextarea(el);
+    scheduleBriefingAutosave();
+}
+
+function getBriefingAutosaveKey(draftId) {
+    const userKey = (typeof currentUser !== 'undefined' && currentUser?.username) ? currentUser.username : 'guest';
+    return `briefing_autosave_${userKey}_${draftId || 'new'}`;
+}
+
+function getBriefingAutosaveDraft(draftId) {
+    try {
+        if (typeof localStorage === 'undefined') return null;
+        const raw = localStorage.getItem(getBriefingAutosaveKey(draftId));
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || !parsed.payload) return null;
+        return parsed;
+    } catch {
+        return null;
+    }
+}
+
+function clearBriefingAutosave(draftId = currentBriefingDraft?.id) {
+    try {
+        if (typeof localStorage !== 'undefined') {
+            localStorage.removeItem(getBriefingAutosaveKey(draftId));
+        }
+    } catch { /* ignore storage errors */ }
+}
+
+function scheduleBriefingAutosave() {
+    clearTimeout(briefingAutosaveTimer);
+    briefingAutosaveTimer = setTimeout(() => {
+        if (!currentBriefingDraft) return;
+        try {
+            if (typeof localStorage === 'undefined') return;
+            const payload = collectBriefingPayloadFromForm();
+            const title = (document.getElementById('briefingTitleInput')?.value || '').trim() || currentBriefingDraft.title;
+            const now = new Date();
+            const hh = String(now.getHours()).padStart(2, '0');
+            const mm = String(now.getMinutes()).padStart(2, '0');
+            const ss = String(now.getSeconds()).padStart(2, '0');
+            const savedAtDisplay = `${hh}:${mm}:${ss}`;
+            localStorage.setItem(getBriefingAutosaveKey(currentBriefingDraft.id), JSON.stringify({
+                title,
+                payload,
+                savedAt: now.toISOString(),
+                savedAtDisplay,
+            }));
+            const pill = document.getElementById('briefingAutosaveStatus');
+            if (pill) {
+                pill.innerHTML = `<i class="bi bi-cloud-check-fill text-success me-1"></i>Đã tự lưu tạm lúc ${hh}:${mm}`;
+            }
+        } catch { /* ignore quota errors */ }
+        updateBriefingCompletionStatus();
+    }, 600);
+}
+
+function restoreBriefingAutosave() {
+    if (!currentBriefingDraft) return;
+    const saved = getBriefingAutosaveDraft(currentBriefingDraft.id);
+    if (!saved) return;
+    currentBriefingDraft.title = saved.title || currentBriefingDraft.title;
+    currentBriefingDraft.payload = mergeBriefingPayload(saved.payload, saved.payload?.admin?.meetingDate);
+    clearBriefingAutosave(currentBriefingDraft.id);
+    renderBriefingEditorForm();
+    showToast('Đã khôi phục bản nháp tự lưu tạm!', 'success');
+}
+
+function dismissBriefingAutosave() {
+    clearBriefingAutosave(currentBriefingDraft?.id);
+    document.getElementById('briefingRecoveryBanner')?.remove();
+}
+
+function updateBriefingCompletionStatus() {
+    const body = document.getElementById('briefingEditorBody');
+    if (!body) return;
+    const payload = collectBriefingPayloadFromForm();
+    const sec = payload.sections || {};
+
+    const hasAny = (...vals) => vals.some(v => {
+        if (Array.isArray(v)) return v.some(x => String(x || '').trim().length > 0);
+        return String(v || '').trim().length > 0;
+    });
+
+    const deptFilled = {
+        kho: hasAny(sec.kho?.reporter, sec.kho?.outOfStock, sec.kho?.nearExpiry, sec.kho?.other, sec.kho?.issues, sec.kho?.solution),
+        cungUng: hasAny(sec.cungUng?.reporter, sec.cungUng?.delayedItems, sec.cungUng?.shortageItems, sec.cungUng?.replacementPlan, sec.cungUng?.issues, sec.cungUng?.solution),
+        duocLamSang: hasAny(sec.duocLamSang?.reporter, sec.duocLamSang?.sampleTotal, sec.duocLamSang?.adrCount, sec.duocLamSang?.interventionContent, sec.duocLamSang?.bulletinContent, sec.duocLamSang?.other, sec.duocLamSang?.issues, sec.duocLamSang?.solution),
+        thongKe: hasAny(sec.thongKe?.reporter, sec.thongKe?.hisNote, sec.thongKe?.catalogUpdate, sec.thongKe?.inventoryNote, sec.thongKe?.issues, sec.thongKe?.solution),
+        nhaThuoc: hasAny(sec.nhaThuoc?.reporter, sec.nhaThuoc?.feedbackDetail, sec.nhaThuoc?.urgentItems, sec.nhaThuoc?.nearExpiryItems, sec.nhaThuoc?.invoiceNote, sec.nhaThuoc?.issues, sec.nhaThuoc?.solution),
+        namS: hasAny(sec.namS?.reporter, sec.namS?.remindTarget, sec.namS?.issues, sec.namS?.solution),
+        truyenThong: hasAny(sec.truyenThong?.reporter, sec.truyenThong?.postCount, sec.truyenThong?.topics, sec.truyenThong?.delayReason, sec.truyenThong?.nextPlan, sec.truyenThong?.issues, sec.truyenThong?.solution),
+    };
+
+    let filledCount = 0;
+    Object.keys(deptFilled).forEach(k => {
+        if (deptFilled[k]) filledCount++;
+        const pill = body.querySelector(`.briefing-nav-pill[data-dept-key="${k}"]`);
+        if (pill) pill.classList.toggle('has-content', deptFilled[k]);
+    });
+
+    const progressPill = document.getElementById('briefingDeptProgressPill');
+    if (progressPill) {
+        progressPill.textContent = `Đã điền ${filledCount}/7 tổ`;
+        progressPill.classList.toggle('is-complete', filledCount === 7);
+    }
+}
+
+function initBriefingEditorUX() {
+    const body = document.getElementById('briefingEditorBody');
+    if (!body) return;
+
+    if (!body.dataset.uxBound) {
+        body.dataset.uxBound = '1';
+        body.addEventListener('input', (e) => {
+            if (e.target && e.target.tagName === 'TEXTAREA' && e.target.classList.contains('briefing-autogrow')) {
+                autoResizeBriefingTextarea(e.target);
+            }
+            scheduleBriefingAutosave();
+        });
+        body.addEventListener('change', () => {
+            scheduleBriefingAutosave();
+            updateBriefingCompletionStatus();
+        });
+        body.addEventListener('keydown', handleBriefingTextareaKeydown);
+    }
+
+    const modalEl = document.getElementById('briefingEditorModal');
+    if (modalEl && !briefingModalShownBound) {
+        briefingModalShownBound = true;
+        modalEl.addEventListener('shown.bs.modal', () => {
+            resizeAllBriefingTextareas();
+        });
+    }
+
+    resizeAllBriefingTextareas();
+    updateBriefingCompletionStatus();
 }
 
 function scrollBriefingSection(sectionId, btn) {
@@ -1487,8 +1731,9 @@ async function prefillComplianceIntoBriefing() {
 
     const rwEl = document.getElementById('briefConclusionRewards');
     const vlEl = document.getElementById('briefConclusionViolations');
-    if (rwEl) rwEl.value = rewards.join('\n') || 'Không có';
-    if (vlEl) vlEl.value = violations.join('\n') || 'Không có';
+        if (rwEl) { rwEl.value = rewards.join('\n') || 'Không có'; autoResizeBriefingTextarea(rwEl); }
+    if (vlEl) { vlEl.value = violations.join('\n') || 'Không có'; autoResizeBriefingTextarea(vlEl); }
+    scheduleBriefingAutosave();
     showToast(`Đã nạp ${rewards.length} khen thưởng và ${violations.length} vi phạm từ Nội quy.`, 'success');
 }
 
@@ -1563,6 +1808,8 @@ async function saveBriefingForm(targetStatus = 'Draft', openSignAfter = false) {
         if (res.status === 'error') throw new Error(res.message || 'Không thể lưu biên bản');
 
         const saved = res.briefing;
+        clearBriefingAutosave(currentBriefingDraft?.id);
+        clearBriefingAutosave('');
         if (saved) {
             currentBriefingDraft = {
                 id: saved.id,
