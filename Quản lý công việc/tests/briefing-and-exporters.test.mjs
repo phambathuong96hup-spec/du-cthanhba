@@ -507,6 +507,17 @@ vm.runInContext(`
   assert.equal(mlHtml.includes('Cefuroxim<br>Amoxicillin'), true, 'delayedItems must preserve line breaks');
   assert.equal(mlHtml.includes('Cập nhật giá thầu quý 4<br>Ánh xạ mã BHYT mới'), true, 'catalogUpdate must preserve line breaks');
   assert.equal(mlHtml.includes('Bài 1: Kháng sinh<br>Bài 2: Tăng huyết áp'), true, 'topics must preserve line breaks');
+
+  // Multi-reporter parsing, chip rendering & A4 output
+  const parsedReporters = sandbox.parseBriefingReporters('Đỗ Thị Nhật Lệ - Tổ trưởng Tổ kho, Phạm Bá Thương, Đỗ Thị Nhật Lệ');
+  assert.equal(parsedReporters.length, 2);
+  assert.equal(parsedReporters[0], 'Đỗ Thị Nhật Lệ');
+  assert.equal(parsedReporters[1], 'Phạm Bá Thương');
+
+  const pickerHtml = sandbox.renderMultiReporterPicker('sections.kho.reporter', 'Đỗ Thị Nhật Lệ, Phạm Bá Thương');
+  assert.equal(pickerHtml.includes('value="Đỗ Thị Nhật Lệ, Phạm Bá Thương"'), true);
+  assert.equal(pickerHtml.includes('+ Thêm người báo cáo...'), true);
+  assert.equal(pickerHtml.includes('data-reporter-name="Phạm Bá Thương"'), true);
 }
 
 console.log('quan-ly-cong-viec briefing and exporter tests passed');

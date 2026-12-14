@@ -734,12 +734,106 @@ function renderStaffSelectOptions(selectedVal) {
     if (cleanSelected && !hasSelected) {
         options.push(`<option value="${escBAttr(cleanSelected)}" selected>${escB(cleanSelected)}</option>`);
     }
-    [...list].sort((a, b) => a.localeCompare(b, 'vi')).forEach(name => {
+    [...new Set(list)].sort((a, b) => a.localeCompare(b, 'vi')).forEach(name => {
         const pos = typeof getStaffPosition === 'function' ? getStaffPosition(name) : '';
         const label = pos ? `${name} (${pos})` : name;
         options.push(`<option value="${escBAttr(name)}" ${cleanSelected === name ? 'selected' : ''}>${escB(label)}</option>`);
     });
     return options.join('');
+}
+
+function parseBriefingReporters(rawVal) {
+    const parts = Array.isArray(rawVal)
+        ? rawVal
+        : String(rawVal || '').split(/[,;\n]+/);
+    const result = [];
+    const seen = new Set();
+    parts.forEach(item => {
+        const cleaned = typeof splitStaffNameAndPosition === 'function'
+            ? splitStaffNameAndPosition(item).name
+            : String(item || '').trim();
+        const finalName = String(cleaned || '').trim();
+        if (!finalName) return;
+        const key = finalName.toLocaleLowerCase('vi');
+        if (!seen.has(key)) {
+            seen.add(key);
+            result.push(finalName);
+        }
+    });
+    return result;
+}
+
+function buildReporterDropdownOptions(selectedNames) {
+    const selectedKeys = new Set((selectedNames || []).map(n => String(n).toLocaleLowerCase('vi')));
+    const list = typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF) ? ALL_STAFF : [];
+    const placeholder = selectedKeys.size > 0 ? '+ Thêm người báo cáo...' : '-- Chọn nhân sự (chọn nhiều) --';
+    const options = [`<option value="">${escB(placeholder)}</option>`];
+    [...new Set(list)].sort((a, b) => a.localeCompare(b, 'vi')).forEach(name => {
+        if (selectedKeys.has(name.toLocaleLowerCase('vi'))) return;
+        const pos = typeof getStaffPosition === 'function' ? getStaffPosition(name) : '';
+        const label = pos ? `${name} (${pos})` : name;
+        options.push(`<option value="${escBAttr(name)}">${escB(label)}</option>`);
+    });
+    return options.join('');
+}
+
+function renderReporterChipsHtml(selectedNames) {
+    return (selectedNames || []).map(name => `
+        <span class="briefing-reporter-chip" data-reporter-name="${escBAttr(name)}">
+            <span>${escB(name)}</span>
+            <button type="button" class="briefing-reporter-chip-del" onclick="removeBriefingReporter(this)" title="Bỏ ${escBAttr(name)}" aria-label="Bỏ ${escBAttr(name)}"><i class="bi bi-x"></i></button>
+        </span>
+    `).join('');
+}
+
+function renderMultiReporterPicker(briefPath, currentValue) {
+    const selected = parseBriefingReporters(currentValue);
+    return `
+        <div class="briefing-reporter-picker" data-reporter-picker>
+            <input type="hidden" data-brief="${escBAttr(briefPath)}" value="${escBAttr(selected.join(', '))}">
+            <div class="briefing-reporter-chips">${renderReporterChipsHtml(selected)}</div>
+            <select class="form-select form-select-sm form-select-custom briefing-reporter-select" onchange="addBriefingReporterFromSelect(this)" aria-label="Chọn người báo cáo">
+                ${buildReporterDropdownOptions(selected)}
+            </select>
+        </div>
+    `;
+}
+
+function syncReporterPickerDom(pickerEl, selectedNames) {
+    if (!pickerEl) return;
+    const normalized = parseBriefingReporters(selectedNames);
+    const hiddenInput = pickerEl.querySelector('input[type="hidden"][data-brief]');
+    const chipsWrap = pickerEl.querySelector('.briefing-reporter-chips');
+    const selectEl = pickerEl.querySelector('.briefing-reporter-select');
+    if (hiddenInput) hiddenInput.value = normalized.join(', ');
+    if (chipsWrap) chipsWrap.innerHTML = renderReporterChipsHtml(normalized);
+    if (selectEl) {
+        selectEl.innerHTML = buildReporterDropdownOptions(normalized);
+        selectEl.value = '';
+    }
+    if (typeof updateBriefingCompletionStatus === 'function') updateBriefingCompletionStatus();
+    if (typeof scheduleBriefingAutosave === 'function') scheduleBriefingAutosave();
+}
+
+function addBriefingReporterFromSelect(selectEl) {
+    const picked = String(selectEl?.value || '').trim();
+    if (!picked) return;
+    const pickerEl = selectEl.closest('[data-reporter-picker]');
+    const hiddenInput = pickerEl?.querySelector('input[type="hidden"][data-brief]');
+    const current = parseBriefingReporters(hiddenInput?.value || '');
+    current.push(picked);
+    syncReporterPickerDom(pickerEl, current);
+}
+
+function removeBriefingReporter(btn) {
+    const chip = btn?.closest('.briefing-reporter-chip');
+    const pickerEl = btn?.closest('[data-reporter-picker]');
+    if (!chip || !pickerEl) return;
+    const targetName = String(chip.dataset.reporterName || '').toLocaleLowerCase('vi');
+    const hiddenInput = pickerEl.querySelector('input[type="hidden"][data-brief]');
+    const remaining = parseBriefingReporters(hiddenInput?.value || '')
+        .filter(n => n.toLocaleLowerCase('vi') !== targetName);
+    syncReporterPickerDom(pickerEl, remaining);
 }
 
 function renderDynamicLinesHtml(groupKey, fieldKey, list) {
@@ -1016,9 +1110,7 @@ function renderBriefingEditorForm() {
                 <div class="briefing-dept-block" id="briefDept1">
                     <div class="briefing-dept-head">
                         <div class="briefing-dept-title">1. Tổ Kho <span class="briefing-timing-badge ms-1">4 phút</span></div>
-                        <div style="min-width:220px">
-                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.kho.reporter">${renderStaffSelectOptions(sec.kho.reporter)}</select>
-                        </div>
+                        ${renderMultiReporterPicker('sections.kho.reporter', sec.kho.reporter)}
                     </div>
                     <div class="row g-3">
                         <div class="col-md-6">
@@ -1047,9 +1139,7 @@ function renderBriefingEditorForm() {
                 <div class="briefing-dept-block" id="briefDept2">
                     <div class="briefing-dept-head">
                         <div class="briefing-dept-title">2. Tổ Cung ứng và nghiệp vụ dược <span class="briefing-timing-badge ms-1">3 phút</span></div>
-                        <div style="min-width:220px">
-                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.cungUng.reporter">${renderStaffSelectOptions(sec.cungUng.reporter)}</select>
-                        </div>
+                        ${renderMultiReporterPicker('sections.cungUng.reporter', sec.cungUng.reporter)}
                     </div>
                     <div class="row g-2">
                         <div class="col-md-4">
@@ -1079,9 +1169,7 @@ function renderBriefingEditorForm() {
                 <div class="briefing-dept-block" id="briefDept3">
                     <div class="briefing-dept-head">
                         <div class="briefing-dept-title">3. Tổ Dược lâm sàng <span class="briefing-timing-badge ms-1">5 phút</span></div>
-                        <div style="min-width:220px">
-                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.duocLamSang.reporter">${renderStaffSelectOptions(sec.duocLamSang.reporter)}</select>
-                        </div>
+                        ${renderMultiReporterPicker('sections.duocLamSang.reporter', sec.duocLamSang.reporter)}
                     </div>
                     <div class="row g-2">
                         <div class="col-md-2 col-4">
@@ -1152,9 +1240,7 @@ function renderBriefingEditorForm() {
                 <div class="briefing-dept-block" id="briefDept4">
                     <div class="briefing-dept-head">
                         <div class="briefing-dept-title">4. Thống kê <span class="briefing-timing-badge ms-1">2 phút</span></div>
-                        <div style="min-width:220px">
-                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.thongKe.reporter">${renderStaffSelectOptions(sec.thongKe.reporter)}</select>
-                        </div>
+                        ${renderMultiReporterPicker('sections.thongKe.reporter', sec.thongKe.reporter)}
                     </div>
                     <div class="row g-2">
                         <div class="col-md-3">
@@ -1191,9 +1277,7 @@ function renderBriefingEditorForm() {
                 <div class="briefing-dept-block" id="briefDept5">
                     <div class="briefing-dept-head">
                         <div class="briefing-dept-title">5. Nhà thuốc bệnh viện <span class="briefing-timing-badge ms-1">1 phút</span></div>
-                        <div style="min-width:220px">
-                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.nhaThuoc.reporter">${renderStaffSelectOptions(sec.nhaThuoc.reporter)}</select>
-                        </div>
+                        ${renderMultiReporterPicker('sections.nhaThuoc.reporter', sec.nhaThuoc.reporter)}
                     </div>
                     <div class="row g-2">
                         <div class="col-md-4">
@@ -1234,9 +1318,7 @@ function renderBriefingEditorForm() {
                 <div class="briefing-dept-block" id="briefDept6">
                     <div class="briefing-dept-head">
                         <div class="briefing-dept-title">6. Thực hiện 5S <span class="briefing-timing-badge ms-1">1 phút</span></div>
-                        <div style="min-width:220px">
-                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.namS.reporter">${renderStaffSelectOptions(sec.namS.reporter)}</select>
-                        </div>
+                        ${renderMultiReporterPicker('sections.namS.reporter', sec.namS.reporter)}
                     </div>
                     <div class="row g-2">
                         <div class="col-md-4">
@@ -1258,9 +1340,7 @@ function renderBriefingEditorForm() {
                 <div class="briefing-dept-block mb-0" id="briefDept7">
                     <div class="briefing-dept-head">
                         <div class="briefing-dept-title">7. Công tác truyền thông <span class="briefing-timing-badge ms-1">1 phút</span></div>
-                        <div style="min-width:220px">
-                            <select class="form-select form-select-sm form-select-custom" data-brief="sections.truyenThong.reporter">${renderStaffSelectOptions(sec.truyenThong.reporter)}</select>
-                        </div>
+                        ${renderMultiReporterPicker('sections.truyenThong.reporter', sec.truyenThong.reporter)}
                     </div>
                     <div class="row g-2">
                         <div class="col-md-3">
