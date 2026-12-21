@@ -580,6 +580,43 @@ vm.runInContext(`
   assert.equal(downloads.length, dlBefore + 2);
   assert.equal(downloads[dlBefore].download.startsWith('BienBanBinhXetThiDua_T10_2026_BB-EMU-10'), true);
   assert.equal(xlsxWorkbooks.length, xlsxBefore + 1);
+
+  // Verify dynamic multi-row absent entries in emulation minutes (e.g. 15/17 -> 2 rows)
+  const emuTwoAbsent = sandbox.mergeEmulationPayload({
+    docType: 'emulation',
+    admin: {
+      totalCount: '17',
+      attendedCount: '15',
+      absentEntries: [
+        { name: 'Hà Thị Thảo', reason: 'Nghỉ thai sản' },
+        { name: 'Kiều Mạnh Toàn', reason: 'Đi công tác' },
+      ],
+    },
+    emulation: {
+      reviewMonth: '10',
+      reviewYear: '2026',
+      consensusLine: 'Cuộc họp thông qua và kết thúc nhất trí toàn khoa 15/15 =100%.\nBiên bản được lập thành 02 bản.',
+    },
+  }, '2026-11-04');
+  assert.equal(emuTwoAbsent.admin.absentEntries.length, 2);
+  assert.equal(emuTwoAbsent.admin.absentNote, '02 đ/c: Hà Thị Thảo (Nghỉ thai sản); Kiều Mạnh Toàn (Đi công tác)');
+
+  const emuTwoHtml = sandbox.buildEmulationDocumentHtml({
+    id: 'BB-EMU-2',
+    meetingDate: '2026-11-04',
+    title: 'Biên bản vắng 2',
+    status: 'Draft',
+    payload: emuTwoAbsent,
+  });
+  assert.equal(emuTwoHtml.includes('Có mặt: 15/17 (02 đ/c: Hà Thị Thảo (Nghỉ thai sản); Kiều Mạnh Toàn (Đi công tác))'), true);
+  assert.equal(emuTwoHtml.includes('<p class="emu-p">Biên bản được lập thành 02 bản.</p>'), true, 'Multiline consensusLine must render separate paragraphs');
+
+  // Verify auto-generating 2 empty rows when only totalCount=17 & attendedCount=15 are set
+  const emuAutoTwo = sandbox.mergeEmulationPayload({
+    docType: 'emulation',
+    admin: { totalCount: '17', attendedCount: '15' },
+  }, '2026-11-04');
+  assert.equal(emuAutoTwo.admin.absentEntries.length, 2);
 }
 
 console.log('quan-ly-cong-viec briefing and exporter tests passed');

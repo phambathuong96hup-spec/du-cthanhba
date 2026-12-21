@@ -311,6 +311,34 @@ function createEmptyEmulationPayload(dateStr = '') {
     };
 }
 
+function formatEmulationAbsentNoteFromEntries(entries, legacyNote = '') {
+    const list = Array.isArray(entries) ? entries : [];
+    if (list.length === 0) {
+        return String(legacyNote || '').trim();
+    }
+    const pad2 = (n) => String(n).padStart(2, '0');
+    const filled = list.filter(e => String(e?.name || '').trim() || String(e?.reason || '').trim());
+    if (filled.length === 0) {
+        return `${pad2(list.length)} đ/c`;
+    }
+    if (list.length === 1) {
+        const n = String(list[0]?.name || '').trim();
+        const r = String(list[0]?.reason || '').trim();
+        if (n && r) return `01 đ/c: ${n} - ${r}`;
+        if (r) return `01 đ/c ${r.charAt(0).toLowerCase() + r.slice(1)}`;
+        return `01 đ/c: ${n}`;
+    }
+    const details = list.map((item, idx) => {
+        const n = String(item?.name || '').trim();
+        const r = String(item?.reason || '').trim();
+        if (n && r) return `${n} (${r})`;
+        if (n) return n;
+        if (r) return `01 đ/c ${r.charAt(0).toLowerCase() + r.slice(1)}`;
+        return `đ/c #${idx + 1}`;
+    });
+    return `${pad2(list.length)} đ/c: ${details.join('; ')}`;
+}
+
 function mergeEmulationPayload(rawPayload, dateStr = '') {
     const base = createEmptyEmulationPayload(dateStr);
     const p = rawPayload && typeof rawPayload === 'object' ? rawPayload : {};
@@ -335,11 +363,31 @@ function mergeEmulationPayload(rawPayload, dateStr = '') {
         consensusLine: rawEmu.consensusLine !== undefined ? String(rawEmu.consensusLine) : defaults.consensusLine,
     };
 
-    const absentDiff = calcAbsentCountFromAttendance(mergedAdmin.attendedCount, mergedAdmin.totalCount);
-    mergedAdmin.absentCount = String(absentDiff);
-    if (mergedAdmin.absentNote === undefined) {
-        mergedAdmin.absentNote = '';
+    // Normalize absentEntries (compatible with both multi-row absentEntries and legacy absentNote)
+    if (!Array.isArray(mergedAdmin.absentEntries) || mergedAdmin.absentEntries.length === 0) {
+        const legacyNote = String(mergedAdmin.absentNote || '').trim();
+        const expected = calcAbsentCountFromAttendance(mergedAdmin.attendedCount, mergedAdmin.totalCount);
+        const generated = [];
+        if (legacyNote) {
+            generated.push({ name: '', reason: legacyNote.replace(/^\d+\s*đ\/c\s*[:\-]?\s*/i, '').trim() || legacyNote });
+        }
+        while (generated.length < expected) {
+            generated.push({ name: '', reason: '' });
+        }
+        mergedAdmin.absentEntries = generated;
+    } else {
+        mergedAdmin.absentEntries = normalizeAbsentEntries(mergedAdmin);
     }
+
+    const absentDiff = Math.max(
+        calcAbsentCountFromAttendance(mergedAdmin.attendedCount, mergedAdmin.totalCount),
+        mergedAdmin.absentEntries.length
+    );
+    mergedAdmin.absentCount = String(absentDiff);
+    mergedAdmin.absentNote = formatEmulationAbsentNoteFromEntries(mergedAdmin.absentEntries, mergedAdmin.absentNote);
+    const summary = summarizeAbsentEntries(mergedAdmin.absentEntries);
+    mergedAdmin.absentInfo = mergedAdmin.absentNote || summary.absentInfo;
+    mergedAdmin.absentReason = summary.absentReason || mergedAdmin.absentNote;
 
     return {
         docType: 'emulation',
@@ -671,7 +719,7 @@ function buildEmulationDocumentHtml(briefing) {
         sigVisualHtml += `<div style="font-size:8.5pt;color:#059669;margin-bottom:4px"><i>Đã ký lúc: ${escB(sigMeta.signedAtDisplay || formatBriefingDateVN(sigMeta.signedAt))}</i></div>`;
     }
 
-    const absentNoteText = String(adm.absentNote || '').trim();
+    const absentNoteText = formatEmulationAbsentNoteFromEntries(adm.absentEntries, adm.absentNote);
     const attendanceSuffix = absentNoteText ? ` (${escB(absentNoteText)})` : '';
     const secretaryClean = String(adm.secretaryName || briefing?.secretaryName || '').trim();
     const chairClean = String(adm.chairName || briefing?.chairName || 'Nguyễn Thị Hương Giang').trim();
@@ -706,7 +754,7 @@ function buildEmulationDocumentHtml(briefing) {
 
             <div class="emu-heading" style="margin-top:14px">III. ĐÁNH GIÁ VIÊN CHỨC TRONG KHOA THÁNG ${escB(emu.reviewMonth)} NĂM ${escB(emu.reviewYear)}</div>
             ${toParagraphs(emu.evaluationSummary)}
-            ${emu.consensusLine ? `<p class="emu-p" style="margin-top:10px">${escB(emu.consensusLine)}</p>` : ''}
+            ${emu.consensusLine ? `<div style="margin-top:8px">${toParagraphs(emu.consensusLine)}</div>` : ''}
 
             <table class="doc-noborder">
                 <tr>
@@ -1335,6 +1383,7 @@ function renderBriefingEditorForm() {
                                 ${(typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF) ? [...new Set(ALL_STAFF)].sort((a, b) => a.localeCompare(b, 'vi')) : []).map(n => `<option value="${escBAttr(n)}"></option>`).join('')}
                             </datalist>
                             <datalist id="briefAbsentReasonList">
+                                <option value="Nghỉ thai sản"></option>
                                 <option value="Nghỉ phép"></option>
                                 <option value="Đi công tác"></option>
                                 <option value="Nghỉ bù trực"></option>
@@ -1953,20 +2002,45 @@ function renderEmulationEditorForm() {
                             ${renderStaffSelectOptions(adm.secretaryName)}
                         </select>
                     </div>
-                    <div class="col-md-2 col-6">
-                        <label class="form-label-custom">Tổng số (đ/c)</label>
-                        <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="emuTotalCountInput" data-brief="admin.totalCount" value="${escBAttr(adm.totalCount)}" oninput="syncEmulationAttendance()">
-                    </div>
-                    <div class="col-md-2 col-6">
+                    <div class="col-md-3 col-4">
                         <label class="form-label-custom">Có mặt (đ/c)</label>
-                        <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="emuAttendedCountInput" data-brief="admin.attendedCount" value="${escBAttr(adm.attendedCount)}" oninput="syncEmulationAttendance()">
+                        <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="briefAttendedInput" data-brief="admin.attendedCount" value="${escBAttr(adm.attendedCount)}" placeholder="VD: 15" oninput="syncBriefingAbsentFromCounts()">
                     </div>
-                    <div class="col-md-8">
-                        <div class="d-flex justify-content-between align-items-center mb-1">
-                            <label class="form-label-custom mb-0">Ghi chú vắng (hiện trong ngoặc sau Có mặt)</label>
-                            <span class="badge rounded-pill ${absentDiff > 0 ? 'text-bg-warning' : 'text-bg-success'}" id="emuAbsentDiffBadge">${absentDiff > 0 ? `Vắng ${absentDiff} đ/c` : 'Đủ quân số'}</span>
+                    <div class="col-md-3 col-4">
+                        <label class="form-label-custom">Tổng số (đ/c)</label>
+                        <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="briefTotalInput" data-brief="admin.totalCount" value="${escBAttr(adm.totalCount)}" placeholder="VD: 17" oninput="syncBriefingAbsentFromCounts()">
+                    </div>
+                    <div class="col-md-3 col-4">
+                        <label class="form-label-custom">Số người vắng</label>
+                        <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="briefAbsentCountInput" data-brief="admin.absentCount" value="${escBAttr(adm.absentEntries?.length || 0)}" placeholder="0" oninput="syncBriefingAbsentFromAbsentInput()">
+                    </div>
+                    <div class="col-md-3 d-flex align-items-end">
+                        <button type="button" class="btn btn-sm btn-outline-success w-100 btn-rounded" onclick="addBriefingAbsentRow()">
+                            <i class="bi bi-person-dash me-1"></i>Thêm dòng vắng
+                        </button>
+                    </div>
+                    <div class="col-12">
+                        <div class="briefing-absent-box" id="briefAbsentBox">
+                            <div class="briefing-absent-head">
+                                <span class="small fw-bold" style="color:var(--text-main)"><i class="bi bi-people me-1 text-warning"></i>Chi tiết người vắng &amp; lý do (tự hiện trong ngoặc sau Có mặt)</span>
+                                <span class="badge rounded-pill ${(adm.absentEntries?.length || 0) > 0 ? 'text-bg-warning' : 'text-bg-success'}" id="briefAbsentBadge">${(adm.absentEntries?.length || 0) > 0 ? `Vắng ${adm.absentEntries.length} người` : 'Đủ quân số (không có người vắng)'}</span>
+                            </div>
+                            <datalist id="briefAbsentStaffList">
+                                ${(typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF) ? [...new Set(ALL_STAFF)].sort((a, b) => a.localeCompare(b, 'vi')) : []).map(n => `<option value="${escBAttr(n)}"></option>`).join('')}
+                            </datalist>
+                            <datalist id="briefAbsentReasonList">
+                                <option value="Nghỉ thai sản"></option>
+                                <option value="Nghỉ phép"></option>
+                                <option value="Đi công tác"></option>
+                                <option value="Nghỉ bù trực"></option>
+                                <option value="Nghỉ ốm"></option>
+                                <option value="Đi học / Tập huấn"></option>
+                                <option value="Việc riêng"></option>
+                            </datalist>
+                            <div id="briefAbsentRowsList" class="briefing-absent-rows">
+                                ${renderBriefingAbsentRowsHtml(adm.absentEntries || [])}
+                            </div>
                         </div>
-                        <input type="text" class="form-control form-control-sm form-control-custom" id="emuAbsentNoteInput" data-brief="admin.absentNote" value="${escBAttr(adm.absentNote)}" placeholder="VD: 01 đ/c nghỉ thai sản (để trống nếu đủ quân số)" oninput="refreshEmulationLivePreview()">
                     </div>
                 </div>
             </div>
@@ -1980,12 +2054,18 @@ function renderEmulationEditorForm() {
             </div>
             <div class="p-3 row g-3">
                 <div class="col-12">
-                    <label class="form-label-custom">A. Những thuận lợi (mỗi dòng sẽ xuất thành 1 đoạn thụt đầu dòng chuẩn hành chính)</label>
-                    <textarea class="form-control form-control-custom briefing-autogrow" rows="5" id="emuAdvantagesInput" data-brief="emulation.advantages" placeholder="Nhập các thuận lợi trong tháng...">${escB(emu.advantages)}</textarea>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label-custom mb-0">A. Những thuận lợi (mỗi dòng xuất thành 1 đoạn thụt đầu dòng chuẩn hành chính)</label>
+                        <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" onclick="appendNewLineToTextarea('emuAdvantagesInput')">+ Thêm ý mới</button>
+                    </div>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="5" id="emuAdvantagesInput" data-brief="emulation.advantages" placeholder="Nhập các thuận lợi trong tháng (Enter để xuống dòng)...">${escB(emu.advantages)}</textarea>
                 </div>
                 <div class="col-12">
-                    <label class="form-label-custom">B. Về khó khăn</label>
-                    <textarea class="form-control form-control-custom briefing-autogrow" rows="2" id="emuDifficultiesInput" data-brief="emulation.difficulties" placeholder="Nhập các khó khăn, tồn tại trong tháng...">${escB(emu.difficulties)}</textarea>
+                    <div class="d-flex justify-content-between align-items-center mb-1">
+                        <label class="form-label-custom mb-0">B. Về khó khăn</label>
+                        <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" onclick="appendNewLineToTextarea('emuDifficultiesInput')">+ Thêm ý mới</button>
+                    </div>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="2" id="emuDifficultiesInput" data-brief="emulation.difficulties" placeholder="Nhập các khó khăn, tồn tại trong tháng (Enter để xuống dòng)...">${escB(emu.difficulties)}</textarea>
                 </div>
             </div>
         </div>
@@ -2002,8 +2082,11 @@ function renderEmulationEditorForm() {
                 </div>
             </div>
             <div class="p-3">
-                <label class="form-label-custom">Nội dung phương hướng hoạt động (mỗi dòng là 1 đoạn thụt đầu dòng)</label>
-                <textarea class="form-control form-control-custom briefing-autogrow" rows="5" id="emuDirectionsInput" data-brief="emulation.directions" placeholder="Nhập phương hướng hoạt động tháng tới...">${escB(emu.directions)}</textarea>
+                <div class="d-flex justify-content-between align-items-center mb-1">
+                    <label class="form-label-custom mb-0">Nội dung phương hướng hoạt động (mỗi dòng là 1 đoạn thụt đầu dòng)</label>
+                    <button type="button" class="btn btn-sm btn-outline-success py-0 px-2" onclick="appendNewLineToTextarea('emuDirectionsInput')">+ Thêm ý mới</button>
+                </div>
+                <textarea class="form-control form-control-custom briefing-autogrow" rows="5" id="emuDirectionsInput" data-brief="emulation.directions" placeholder="Nhập phương hướng hoạt động tháng tới (Enter để xuống dòng)...">${escB(emu.directions)}</textarea>
             </div>
         </div>
 
@@ -2083,31 +2166,35 @@ function syncEmulationPeriod() {
     scheduleBriefingAutosave();
 }
 
-function syncEmulationAttendance() {
-    const tot = document.getElementById('emuTotalCountInput')?.value || '0';
-    const att = document.getElementById('emuAttendedCountInput')?.value || '0';
-    const diff = calcAbsentCountFromAttendance(att, tot);
+function appendNewLineToTextarea(textareaId) {
+    const el = document.getElementById(textareaId);
+    if (!el) return;
+    const val = String(el.value || '');
+    el.value = val.trim().length > 0 && !val.endsWith('\n') ? `${val}\n` : val;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    autoResizeBriefingTextarea(el);
+    refreshEmulationLivePreview();
+    scheduleBriefingAutosave();
+}
 
-    const badge = document.getElementById('emuAbsentDiffBadge');
-    if (badge) {
-        badge.className = `badge rounded-pill ${diff > 0 ? 'text-bg-warning' : 'text-bg-success'}`;
-        badge.textContent = diff > 0 ? `Vắng ${diff} đ/c` : 'Đủ quân số';
-    }
-
+function syncEmulationConsensusFromAttended() {
+    const att = document.getElementById('briefAttendedInput')?.value || '0';
     const consEl = document.getElementById('emuConsensusInput');
     if (consEl && /\d+\s*\/\s*\d+\s*=\s*100%/.test(consEl.value)) {
         consEl.value = consEl.value.replace(/\d+\s*\/\s*\d+\s*=\s*100%/, `${att}/${att} =100%`);
         autoResizeBriefingTextarea(consEl);
     }
+}
 
-    refreshEmulationLivePreview();
-    scheduleBriefingAutosave();
+function syncEmulationAttendance() {
+    syncBriefingAbsentFromCounts();
 }
 
 function resetEmulationDefaultTemplates() {
     const m = document.getElementById('emuReviewMonthInput')?.value || '10';
     const y = document.getElementById('emuReviewYearInput')?.value || String(new Date().getFullYear());
-    const att = document.getElementById('emuAttendedCountInput')?.value || '14';
+    const att = document.getElementById('briefAttendedInput')?.value || '14';
     const defaults = getDefaultEmulationTexts(m, y, att);
     const map = {
         emuAdvantagesInput: defaults.advantages,
@@ -2323,6 +2410,9 @@ function syncBriefingAbsentFromCounts() {
     const current = readAbsentRowsFromDom();
     const resized = resizeAbsentEntries(current, target);
     setAbsentRowsInDom(resized);
+    syncEmulationConsensusFromAttended();
+    refreshEmulationLivePreview();
+    scheduleBriefingAutosave();
 }
 
 function syncBriefingAbsentFromAbsentInput() {
@@ -2338,6 +2428,9 @@ function syncBriefingAbsentFromAbsentInput() {
     if (attEl && Number.isFinite(tot) && tot >= 0) {
         attEl.value = String(Math.max(0, tot - target));
     }
+    syncEmulationConsensusFromAttended();
+    refreshEmulationLivePreview();
+    scheduleBriefingAutosave();
 }
 
 function addBriefingAbsentRow() {
@@ -2352,6 +2445,9 @@ function addBriefingAbsentRow() {
     if (attEl && Number.isFinite(tot) && tot >= 0) {
         attEl.value = String(Math.max(0, tot - current.length));
     }
+    syncEmulationConsensusFromAttended();
+    refreshEmulationLivePreview();
+    scheduleBriefingAutosave();
 }
 
 function removeBriefingAbsentRow(btn) {
@@ -2367,6 +2463,9 @@ function removeBriefingAbsentRow(btn) {
     if (attEl && Number.isFinite(tot) && tot >= 0) {
         attEl.value = String(Math.max(0, tot - remaining.length));
     }
+    syncEmulationConsensusFromAttended();
+    refreshEmulationLivePreview();
+    scheduleBriefingAutosave();
 }
 
 async function prefillComplianceIntoBriefing() {
@@ -2420,10 +2519,17 @@ function collectBriefingPayloadFromForm() {
 
     if (isEmulation) {
         payload.docType = 'emulation';
-        const diff = calcAbsentCountFromAttendance(payload.admin.attendedCount, payload.admin.totalCount);
+        const absentRows = [...container.querySelectorAll('.briefing-absent-row')].map(row => ({
+            name: String(row.querySelector('[data-absent-field="name"]')?.value ?? '').trim(),
+            reason: String(row.querySelector('[data-absent-field="reason"]')?.value ?? '').trim(),
+        }));
+        payload.admin.absentEntries = absentRows;
+        const diff = Math.max(calcAbsentCountFromAttendance(payload.admin.attendedCount, payload.admin.totalCount), absentRows.length);
         payload.admin.absentCount = String(diff);
-        payload.admin.absentInfo = payload.admin.absentNote ? payload.admin.absentNote : (diff > 0 ? `${diff} đ/c` : 'Không');
-        payload.admin.absentReason = payload.admin.absentNote || '';
+        payload.admin.absentNote = formatEmulationAbsentNoteFromEntries(absentRows, '');
+        const summary = summarizeAbsentEntries(absentRows);
+        payload.admin.absentInfo = payload.admin.absentNote || summary.absentInfo;
+        payload.admin.absentReason = summary.absentReason || payload.admin.absentNote;
         return payload;
     }
 

@@ -891,7 +891,7 @@ function buildEmulationPdfHtml_(briefing, sigDataUrl, sigMeta) {
     '<div class="emu-heading">2. PHƯƠNG HƯỚNG HOẠT ĐỘNG THÁNG ' + escapeHtml_(emu.nextMonth || '') + ' NĂM ' + escapeHtml_(emu.nextYear || '') + '</div>' + toParas(emu.directions) +
     '<div class="emu-heading" style="margin-top:14px">III. ĐÁNH GIÁ VIÊN CHỨC TRONG KHOA THÁNG ' + escapeHtml_(emu.reviewMonth || '') + ' NĂM ' + escapeHtml_(emu.reviewYear || '') + '</div>' +
     toParas(emu.evaluationSummary) +
-    (emu.consensusLine ? ('<p class="emu-p" style="margin-top:10px">' + escapeHtml_(emu.consensusLine) + '</p>') : '') +
+    (emu.consensusLine ? ('<div style="margin-top:8px">' + toParas(emu.consensusLine) + '</div>') : '') +
     '<table class="noborder"><tr>' +
     '<td style="width:48%"><b>THƯ KÝ</b><div style="height:82px"></div><b>' + secName + '</b></td>' +
     '<td style="width:52%"><b>TRƯỞNG KHOA</b>' + sigBlock + '<b>' + signerDisplay + '</b></td>' +
