@@ -6,6 +6,7 @@
 (function initTheme() {
     const savedTheme = localStorage.getItem('theme') || 'light';
     document.documentElement.setAttribute('data-theme', savedTheme);
+    document.documentElement.setAttribute('data-bs-theme', savedTheme);
 })();
 
 function updateThemeControls(theme) {
@@ -19,11 +20,15 @@ function toggleTheme() {
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const newTheme = isDark ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', newTheme);
+    document.documentElement.setAttribute('data-bs-theme', newTheme);
     localStorage.setItem('theme', newTheme);
     updateThemeControls(newTheme);
     const reportPane = document.getElementById('pills-report');
     if (reportPane && !reportPane.classList.contains('d-none') && typeof updateReport === 'function') {
         updateReport();
+    }
+    if (typeof currentView !== 'undefined' && currentView === 'calendar' && typeof renderTaskCalendar === 'function') {
+        renderTaskCalendar();
     }
     showToast(newTheme === 'dark' ? 'Đã bật chế độ tối 🌙' : 'Đã bật chế độ sáng ☀️', 'primary');
 }
@@ -94,10 +99,16 @@ function syncSidebarMonthHighlight() {
 
 function selectSidebarMonth(monthNum) {
     const ym = `${sidebarSelectedYear}-${String(monthNum).padStart(2, '0')}`;
-    const activeTab = getActiveTabId();
+    let activeTab = getActiveTabId();
 
     const reportMonthEl = document.getElementById('reportMonthSelect');
     if (reportMonthEl) reportMonthEl.value = ym;
+
+    if (activeTab === 'pills-compliance' || activeTab === 'pills-staff') {
+        switchTab('pills-list', document.querySelector('#sidebar .nav-link-custom[onclick*="pills-list"]'));
+        activeTab = 'pills-list';
+        showToast(`Đã chuyển sang Danh sách công việc để lọc tháng T${monthNum}/${sidebarSelectedYear}`, 'primary');
+    }
 
     if (activeTab === 'pills-report') {
         if (typeof updateReport === 'function') updateReport();
@@ -165,10 +176,15 @@ function jumpToTodayMonth() {
     const now = new Date();
     sidebarSelectedYear = now.getFullYear();
     const ym = `${sidebarSelectedYear}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-    const activeTab = getActiveTabId();
+    let activeTab = getActiveTabId();
 
     const reportMonthEl = document.getElementById('reportMonthSelect');
     if (reportMonthEl) reportMonthEl.value = ym;
+
+    if (activeTab === 'pills-compliance' || activeTab === 'pills-staff') {
+        switchTab('pills-list', document.querySelector('#sidebar .nav-link-custom[onclick*="pills-list"]'));
+        activeTab = 'pills-list';
+    }
 
     if (activeTab === 'pills-report') {
         if (typeof updateReport === 'function') updateReport();
@@ -273,7 +289,51 @@ function populateFilters() {
 document.addEventListener('DOMContentLoaded', () => {
     // Theme icon & label
     const savedTheme = localStorage.getItem('theme') || 'light';
+    document.documentElement.setAttribute('data-bs-theme', savedTheme);
     updateThemeControls(savedTheme);
+
+    // Restore desktop sidebar collapsed state
+    if (window.innerWidth >= 992 && localStorage.getItem('sidebarCollapsed') === '1') {
+        const sidebar = document.getElementById('sidebar');
+        const icon = document.getElementById('sidebarCollapseIcon');
+        const toggle = document.querySelector('.sidebar-collapse-btn');
+        if (sidebar && !sidebar.classList.contains('collapsed')) {
+            sidebar.classList.add('collapsed');
+            if (icon) icon.className = 'bi bi-chevron-bar-right';
+            if (toggle) {
+                toggle.setAttribute('aria-expanded', 'false');
+                toggle.setAttribute('aria-label', 'Mở rộng thanh điều hướng');
+                toggle.setAttribute('title', 'Mở rộng');
+            }
+        }
+    }
+
+    // Online / Offline indicator banner
+    const updateOnlineStatus = () => {
+        const banner = document.getElementById('offlineBanner');
+        if (!banner) return;
+        banner.classList.toggle('d-none', navigator.onLine !== false);
+    };
+    window.addEventListener('online', () => {
+        updateOnlineStatus();
+        showToast('Đã khôi phục kết nối mạng.', 'success');
+    });
+    window.addEventListener('offline', updateOnlineStatus);
+    updateOnlineStatus();
+
+    // Global Escape key: close Lily chat box or mobile sidebar drawer
+    document.addEventListener('keydown', (e) => {
+        if (e.key !== 'Escape') return;
+        const chatBox = document.getElementById('chatBox');
+        if (chatBox && chatBox.classList.contains('open')) {
+            if (typeof toggleChat === 'function') toggleChat();
+            return;
+        }
+        const sidebar = document.getElementById('sidebar');
+        if (window.innerWidth < 992 && sidebar && sidebar.classList.contains('active')) {
+            toggleSidebar();
+        }
+    });
 
     // Header date & sidebar T1-T12 grid
     updateHeaderDateDisplay();
@@ -297,15 +357,27 @@ document.addEventListener('DOMContentLoaded', () => {
         let debounce;
         searchInput.addEventListener('input', () => {
             clearTimeout(debounce);
-            debounce = setTimeout(() => { currentPage = 1; renderTasks(); }, 300);
+            debounce = setTimeout(() => {
+                if (typeof applyFilters === 'function') applyFilters();
+            }, 300);
         });
     }
 
     // Filter change listeners
-    ['filterGroup', 'filterAssignee', 'filterStatus', 'filterDifficulty', 'filterMonth'].forEach(id => {
+    ['filterGroup', 'filterAssignee', 'filterDifficulty', 'filterMonth'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.addEventListener('change', applyFilters);
     });
+    const filterStatusEl = document.getElementById('filterStatus');
+    if (filterStatusEl) {
+        filterStatusEl.addEventListener('change', () => {
+            if (typeof syncStatusDropdownToTab === 'function') {
+                syncStatusDropdownToTab();
+            } else {
+                applyFilters();
+            }
+        });
+    }
 
     // Notifications
     updateNotificationUI();
@@ -349,8 +421,10 @@ window.switchTab = function(tabId, element) {
     if (navTarget) {
         document.querySelectorAll('#sidebar .nav-link-custom').forEach(link => {
             link.classList.remove('active');
+            link.removeAttribute('aria-current');
         });
         navTarget.classList.add('active');
+        navTarget.setAttribute('aria-current', 'page');
     }
 
     if (tabId === 'pills-list' && typeof currentView !== 'undefined') {

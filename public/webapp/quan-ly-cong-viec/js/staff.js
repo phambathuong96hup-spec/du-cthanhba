@@ -390,7 +390,10 @@ async function deleteStaffMember(username, name) {
         return showToast('⛔ Chỉ Admin mới có quyền xóa thành viên!', 'warning');
     }
     if (!username || username === '—') return;
-    if (!confirm(`Bạn chắc chắn muốn xóa thành viên "${name}" (${username})?`)) return;
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm(`Bạn chắc chắn muốn xóa thành viên "${name}" (${username})?`, { title: 'Xóa thành viên', confirmText: 'Xóa', variant: 'danger' })
+        : confirm(`Bạn chắc chắn muốn xóa thành viên "${name}" (${username})?`);
+    if (!ok) return;
 
     try {
         const res = await apiFetch('delete_user', {

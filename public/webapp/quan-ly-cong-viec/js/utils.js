@@ -242,22 +242,172 @@ function toggleSidebarDesktop() {
     const sidebar = document.getElementById('sidebar');
     const icon = document.getElementById('sidebarCollapseIcon');
     const toggle = document.querySelector('.sidebar-collapse-btn');
+    if (!sidebar) return;
     sidebar.classList.toggle('collapsed');
-    if (sidebar.classList.contains('collapsed')) {
-        icon.className = 'bi bi-chevron-bar-right';
+    const isCollapsed = sidebar.classList.contains('collapsed');
+    try { localStorage.setItem('sidebarCollapsed', isCollapsed ? '1' : '0'); } catch (_err) { /* ignore */ }
+    if (isCollapsed) {
+        if (icon) icon.className = 'bi bi-chevron-bar-right';
         if (toggle) {
             toggle.setAttribute('aria-expanded', 'false');
             toggle.setAttribute('aria-label', 'Mở rộng thanh điều hướng');
             toggle.setAttribute('title', 'Mở rộng');
         }
     } else {
-        icon.className = 'bi bi-chevron-bar-left';
+        if (icon) icon.className = 'bi bi-chevron-bar-left';
         if (toggle) {
             toggle.setAttribute('aria-expanded', 'true');
             toggle.setAttribute('aria-label', 'Thu gọn thanh điều hướng');
             toggle.setAttribute('title', 'Thu gọn');
         }
     }
+}
+
+/**
+ * Custom Oceanic confirm / prompt modal replacing native browser confirm()/prompt().
+ */
+function openAppDialog({
+    mode = 'confirm',
+    title = 'Xác nhận thao tác',
+    message = '',
+    defaultValue = '',
+    placeholder = '',
+    inputType = 'text',
+    confirmText = 'Xác nhận',
+    cancelText = 'Hủy',
+    variant = 'primary',
+} = {}) {
+    const modalEl = typeof document !== 'undefined' ? document.getElementById('appDialogModal') : null;
+    if (!modalEl || typeof bootstrap === 'undefined' || !bootstrap.Modal) {
+        if (mode === 'prompt') {
+            return Promise.resolve(typeof prompt === 'function' ? prompt(message, defaultValue) : null);
+        }
+        return Promise.resolve(typeof confirm === 'function' ? confirm(message) : false);
+    }
+
+    const headerEl = document.getElementById('appDialogHeader');
+    const iconEl = document.getElementById('appDialogIcon');
+    const titleEl = document.getElementById('appDialogTitleText');
+    const msgEl = document.getElementById('appDialogMessage');
+    const inputWrap = document.getElementById('appDialogInputWrap');
+    const inputEl = document.getElementById('appDialogInput');
+    const confirmBtn = document.getElementById('appDialogConfirmBtn');
+    const cancelBtn = document.getElementById('appDialogCancelBtn');
+
+    const variantHeader = {
+        danger: 'modal-header modal-header-danger',
+        success: 'modal-header modal-header-success',
+        warning: 'modal-header modal-header-primary',
+        primary: 'modal-header modal-header-primary',
+    };
+    const variantBtn = {
+        danger: 'btn btn-sm btn-danger btn-rounded px-3 fw-semibold',
+        success: 'btn btn-sm btn-success btn-rounded px-3 fw-semibold',
+        warning: 'btn btn-sm btn-warning text-dark btn-rounded px-3 fw-semibold',
+        primary: 'btn btn-sm btn-primary-custom btn-rounded px-3',
+    };
+    const variantIcon = {
+        danger: 'bi bi-exclamation-triangle-fill',
+        success: 'bi bi-check-circle-fill',
+        warning: 'bi bi-exclamation-circle-fill',
+        primary: 'bi bi-question-circle-fill',
+    };
+
+    if (headerEl) headerEl.className = variantHeader[variant] || variantHeader.primary;
+    if (iconEl) iconEl.className = variantIcon[variant] || variantIcon.primary;
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) msgEl.textContent = String(message || '');
+    if (confirmBtn) {
+        confirmBtn.className = variantBtn[variant] || variantBtn.primary;
+        confirmBtn.textContent = confirmText;
+    }
+    if (cancelBtn) cancelBtn.textContent = cancelText;
+
+    if (inputWrap && inputEl) {
+        if (mode === 'prompt') {
+            inputWrap.classList.remove('d-none');
+            inputEl.type = inputType || 'text';
+            inputEl.value = defaultValue ?? '';
+            inputEl.placeholder = placeholder || '';
+        } else {
+            inputWrap.classList.add('d-none');
+            inputEl.value = '';
+        }
+    }
+
+    return new Promise((resolve) => {
+        const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+        let settled = false;
+        let resultValue = mode === 'prompt' ? null : false;
+
+        const finish = (val) => {
+            if (settled) return;
+            settled = true;
+            resultValue = val;
+            modal.hide();
+        };
+
+        const onConfirm = () => {
+            finish(mode === 'prompt' ? (inputEl ? inputEl.value : '') : true);
+        };
+        const onCancel = () => {
+            finish(mode === 'prompt' ? null : false);
+        };
+        const onKeydown = (e) => {
+            if (mode === 'prompt' && e.key === 'Enter') {
+                e.preventDefault();
+                onConfirm();
+            }
+        };
+        const onShown = () => {
+            if (mode === 'prompt' && inputEl) {
+                inputEl.focus();
+                inputEl.select();
+            } else if (confirmBtn) {
+                confirmBtn.focus();
+            }
+        };
+        const onHidden = () => {
+            confirmBtn?.removeEventListener('click', onConfirm);
+            cancelBtn?.removeEventListener('click', onCancel);
+            inputEl?.removeEventListener('keydown', onKeydown);
+            modalEl.removeEventListener('shown.bs.modal', onShown);
+            modalEl.removeEventListener('hidden.bs.modal', onHidden);
+            resolve(resultValue);
+        };
+
+        confirmBtn?.addEventListener('click', onConfirm);
+        cancelBtn?.addEventListener('click', onCancel);
+        inputEl?.addEventListener('keydown', onKeydown);
+        modalEl.addEventListener('shown.bs.modal', onShown);
+        modalEl.addEventListener('hidden.bs.modal', onHidden);
+        modal.show();
+    });
+}
+
+function appConfirm(message, options = {}) {
+    return openAppDialog({
+        mode: 'confirm',
+        title: options.title || 'Xác nhận thao tác',
+        message,
+        confirmText: options.confirmText || 'Xác nhận',
+        cancelText: options.cancelText || 'Hủy',
+        variant: options.variant || 'primary',
+    });
+}
+
+function appPrompt(message, defaultValue = '', options = {}) {
+    return openAppDialog({
+        mode: 'prompt',
+        title: options.title || 'Nhập thông tin',
+        message,
+        defaultValue,
+        placeholder: options.placeholder || '',
+        inputType: options.inputType || 'text',
+        confirmText: options.confirmText || 'Lưu',
+        cancelText: options.cancelText || 'Hủy',
+        variant: options.variant || 'primary',
+    });
 }
 
 /**

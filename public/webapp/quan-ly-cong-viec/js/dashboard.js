@@ -163,9 +163,19 @@ function updateOceanHeroSummary(passedCounts) {
 
     const metaEl = document.getElementById('heroSummaryMeta');
     if (metaEl) {
+        const activeFilterParts = [];
         const filterMonth = document.getElementById('filterMonth')?.value || '';
-        const filterText = filterMonth
-            ? `Đang lọc tháng ${filterMonth.split('-')[1]}/${filterMonth.split('-')[0]}`
+        const filterGroup = document.getElementById('filterGroup')?.value || '';
+        const filterAssignee = document.getElementById('filterAssignee')?.value || '';
+        const quickMode = document.getElementById('quickFilterMode')?.value || '';
+        if (filterMonth) activeFilterParts.push(`Tháng ${filterMonth.split('-')[1]}/${filterMonth.split('-')[0]}`);
+        if (quickMode === '7days') activeFilterParts.push('Hạn trong 7 ngày');
+        if (quickMode === '30days') activeFilterParts.push('Hạn trong 30 ngày');
+        if (filterGroup) activeFilterParts.push(filterGroup);
+        if (filterAssignee) activeFilterParts.push(filterAssignee);
+
+        const filterText = activeFilterParts.length > 0
+            ? `Đang lọc: ${activeFilterParts.join(' · ')}`
             : 'Đang hiển thị toàn bộ đầu việc Khoa Dược';
         metaEl.innerHTML = `<span><i class="bi bi-funnel me-1"></i>${escapeHtml(filterText)}</span><span>·</span><span>${done} hoàn thành · ${activeDoing} đang xử lý · ${overdue} quá hạn</span>`;
     }
@@ -580,6 +590,68 @@ function drawComplianceChart(data, textColor, font, bg) {
     }
 }
 
+let taskCalendarInstance = null;
+
+function renderTaskCalendar() {
+    const calendarEl = document.getElementById('taskCalendar');
+    if (!calendarEl || typeof FullCalendar === 'undefined') return;
+
+    if (taskCalendarInstance) {
+        try { taskCalendarInstance.destroy(); } catch (_err) { /* ignore */ }
+        taskCalendarInstance = null;
+    }
+    calendarEl.innerHTML = '';
+
+    const today = getToday();
+    const tasks = typeof getFilteredData === 'function' ? getFilteredData() : (globalData || []);
+    const events = [];
+
+    tasks.forEach(t => {
+        const dateRaw = t[9] || t[4];
+        const parsed = typeof parseLocalDate === 'function' ? parseLocalDate(dateRaw) : null;
+        if (!parsed) return;
+        const yyyy = parsed.getFullYear();
+        const mm = String(parsed.getMonth() + 1).padStart(2, '0');
+        const dd = String(parsed.getDate()).padStart(2, '0');
+        const isoDate = `${yyyy}-${mm}-${dd}`;
+
+        const rawSt = String(t[2] || '').trim();
+        const status = typeof getEffectiveStatus === 'function' ? getEffectiveStatus(rawSt, t[6]) : rawSt;
+        const isDone = status === 'Done';
+        const isWaiting = status === 'Waiting';
+        const isOverdue = !isDone && !isWaiting && parsed < today;
+        const color = isDone ? '#10b981' : (isWaiting ? '#8b5cf6' : (isOverdue ? '#ef4444' : '#0284c7'));
+
+        events.push({
+            title: t[1] || 'Công việc',
+            start: isoDate,
+            allDay: true,
+            backgroundColor: color,
+            borderColor: color,
+            extendedProps: { taskId: t[0], assignee: t[7] || '', type: 'task' }
+        });
+    });
+
+    const filterMonth = document.getElementById('filterMonth')?.value || '';
+    const initialDate = /^\d{4}-\d{2}$/.test(filterMonth) ? `${filterMonth}-01` : undefined;
+
+    taskCalendarInstance = new FullCalendar.Calendar(calendarEl, {
+        initialView: 'dayGridMonth',
+        initialDate,
+        locale: 'vi',
+        headerToolbar: { left: 'prev,next today', center: 'title', right: 'dayGridMonth,listMonth' },
+        events,
+        height: 580,
+        eventClick: function (info) {
+            const taskId = info.event.extendedProps?.taskId;
+            if (taskId && typeof openTaskDetail === 'function') {
+                openTaskDetail(taskId);
+            }
+        }
+    });
+    taskCalendarInstance.render();
+}
+
 function renderCal(tasks, compliances, today) {
     const calendarEl = document.getElementById('calendar');
     calendarEl.innerHTML = '';
@@ -588,12 +660,13 @@ function renderCal(tasks, compliances, today) {
     tasks.forEach(t => {
         const dateStr = t[9] || t[4];
         if (dateStr) {
+            const parsed = typeof parseLocalDate === 'function' ? parseLocalDate(dateStr) : new Date(dateStr);
             const isDone = String(t[2]).trim() === 'Done';
-            const color = isDone ? '#10b981' : (new Date(dateStr) < today ? '#ef4444' : '#3b82f6');
+            const color = isDone ? '#10b981' : (parsed && parsed < today ? '#ef4444' : '#3b82f6');
             events.push({
                 title: (isDone ? '✅ ' : '⏰ ') + t[1], start: dateStr,
                 backgroundColor: color, borderColor: color,
-                extendedProps: { description: t[7], type: 'task' }
+                extendedProps: { taskId: t[0], description: t[7], type: 'task' }
             });
         }
     });
@@ -619,6 +692,10 @@ function renderCal(tasks, compliances, today) {
         events, height: 600,
         eventClick: function (info) {
             const props = info.event.extendedProps;
+            if (props.type === 'task' && props.taskId && typeof openTaskDetail === 'function') {
+                openTaskDetail(props.taskId);
+                return;
+            }
             showToast(`${info.event.title} — ${(props.type === 'compliance' ? 'Nội dung: ' : 'Phụ trách: ') + (props.description || '')}`, 'primary');
         }
     });

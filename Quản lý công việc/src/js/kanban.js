@@ -6,19 +6,22 @@ let currentView = 'table';
 
 function switchView(view, btn) {
     currentView = view;
-    document.querySelectorAll('.view-toggle-btn').forEach(b => b.classList.remove('active'));
-    if (btn) btn.classList.add('active');
+    document.querySelectorAll('.view-toggle-btn[data-view]').forEach(b => {
+        b.classList.toggle('active', btn ? b === btn : b.dataset.view === view);
+    });
 
     const tableContainer = document.getElementById('tableViewContainer');
     const kanbanContainer = document.getElementById('kanbanViewContainer');
+    const calendarContainer = document.getElementById('calendarViewContainer');
 
-    if (view === 'table') {
-        tableContainer.style.display = '';
-        kanbanContainer.style.display = 'none';
-    } else if (view === 'kanban') {
-        tableContainer.style.display = 'none';
-        kanbanContainer.style.display = '';
+    if (tableContainer) tableContainer.style.display = view === 'table' ? '' : 'none';
+    if (kanbanContainer) kanbanContainer.style.display = view === 'kanban' ? '' : 'none';
+    if (calendarContainer) calendarContainer.style.display = view === 'calendar' ? '' : 'none';
+
+    if (view === 'kanban') {
         renderKanban();
+    } else if (view === 'calendar' && typeof renderTaskCalendar === 'function') {
+        renderTaskCalendar();
     }
 }
 
@@ -66,13 +69,33 @@ function renderKanban() {
             const firstAssignee = assignees[0] || 'N/A';
             const color = getRandomColor(firstAssignee);
             const initials = getInitials(firstAssignee);
-            const dlDisp = dlRaw ? new Date(dlRaw).toLocaleDateString('vi-VN') : '';
-            const isOverdue = dlRaw && new Date(dlRaw) < today && key !== 'Done';
+            const dlDate = typeof parseTaskDate === 'function' ? parseTaskDate(dlRaw) : (dlRaw ? new Date(dlRaw) : null);
+            const dlDisp = dlDate ? dlDate.toLocaleDateString('vi-VN') : '';
+            const isOverdue = dlDate && dlDate < today && key !== 'Done' && key !== 'Waiting';
             const priorityLabel = { '1': 'Thấp', '2': 'TB', '3': 'Cao', '4': 'Khẩn' }[difficulty] || 'TB';
 
             let barColor = '#10b981';
             if (prog < 30) barColor = '#ef4444';
             else if (prog < 70) barColor = '#f59e0b';
+
+            const currentNormName = typeof currentUser !== 'undefined' && currentUser
+                ? (typeof normalizeStaffName === 'function' ? normalizeStaffName(currentUser.name) : currentUser.name)
+                : '';
+            const isAdmin = typeof currentUser !== 'undefined' && currentUser && typeof isAdminUser === 'function' && isAdminUser(currentUser);
+            const canMove = Boolean(typeof currentUser !== 'undefined' && currentUser && (isAdmin || assignees.includes(currentNormName)));
+
+            let quickMoveHtml = '';
+            if (canMove && key !== 'Done') {
+                quickMoveHtml = `
+                    <div class="kanban-card-quick-move" onclick="event.stopPropagation()">
+                        <select class="kanban-move-select" aria-label="Chuyển trạng thái công việc" onchange="event.stopPropagation(); handleKanbanQuickMove(${jsArg(id)}, this.value, ${jsArg(key)})">
+                            <option value="Todo" ${key === 'Todo' ? 'selected' : ''}>Cần làm</option>
+                            <option value="Doing" ${key === 'Doing' ? 'selected' : ''}>Đang làm</option>
+                            ${key === 'Waiting' ? '<option value="Waiting" selected disabled>Chờ duyệt</option>' : ''}
+                            ${isAdmin ? `<option value="Done" ${key === 'Done' ? 'selected' : ''}>Duyệt xong</option>` : ''}
+                        </select>
+                    </div>`;
+            }
 
             return `<div class="kanban-card" draggable="true" data-id="${escapeAttr(id)}"
                 ondragstart="onDragStart(event)" ondragend="onDragEnd(event)"
@@ -92,6 +115,7 @@ function renderKanban() {
                 <div class="kanban-card-progress">
                     <div class="kanban-card-progress-fill" style="width:${prog}%;background:${barColor}"></div>
                 </div>
+                ${quickMoveHtml}
             </div>`;
         }).join('');
     });
@@ -127,6 +151,11 @@ function onDragStart(e) {
 function onDragEnd(e) {
     e.target.classList.remove('dragging');
     document.querySelectorAll('.drop-highlight').forEach(el => el.classList.remove('drop-highlight'));
+}
+
+function handleKanbanQuickMove(id, newStatus, currentStatus) {
+    if (!newStatus || newStatus === currentStatus) return;
+    updateTaskStatusFromKanban(id, newStatus);
 }
 
 async function updateTaskStatusFromKanban(id, newStatus) {
@@ -251,25 +280,34 @@ function openTaskDetail(id) {
     else if (status === 'Waiting') items.push(`<div class="timeline-item"><div class="timeline-time">Chờ duyệt</div>Báo cáo đã gửi, đang chờ Admin duyệt</div>`);
     timeline.innerHTML = items.join('');
 
-    new bootstrap.Modal(document.getElementById('taskDetailModal')).show();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('taskDetailModal')).show();
 }
 
 function renderChecklist(taskId) {
     const items = taskChecklists[taskId] || [];
     const container = document.getElementById('checklistContainer');
+    const addWrap = document.getElementById('checklistAddWrap');
+    const canEditChecklist = Boolean(typeof currentUser !== 'undefined' && currentUser);
+    if (addWrap) addWrap.classList.toggle('d-none', !canEditChecklist);
+
     const doneCount = items.filter(i => i.done).length;
-    document.getElementById('checklistProgress').innerText = `${doneCount}/${items.length}`;
+    const progressEl = document.getElementById('checklistProgress');
+    if (progressEl) progressEl.innerText = `${doneCount}/${items.length}`;
+
+    if (!container) return;
 
     if (items.length === 0) {
-        container.innerHTML = '<div class="text-muted small py-2">Chưa có checklist. Thêm đầu việc nhỏ bên dưới.</div>';
+        container.innerHTML = canEditChecklist
+            ? '<div class="text-muted small py-2">Chưa có checklist cá nhân. Thêm đầu việc nhỏ bên dưới.</div>'
+            : '<div class="text-muted small py-2">Chưa có checklist. Đăng nhập để thêm ghi chú cá nhân.</div>';
         return;
     }
 
     container.innerHTML = items.map((item, i) => `
         <div class="checklist-item ${item.done ? 'checked' : ''}">
-            <input type="checkbox" ${item.done ? 'checked' : ''} onchange="toggleChecklistItem(${i})">
-            <label onclick="toggleChecklistItem(${i})">${escapeHtml(item.text)}</label>
-            <i class="bi bi-x delete-btn" onclick="deleteChecklistItem(${i})"></i>
+            <input type="checkbox" ${item.done ? 'checked' : ''} ${canEditChecklist ? `onchange="toggleChecklistItem(${i})"` : 'disabled'}>
+            <label ${canEditChecklist ? `onclick="toggleChecklistItem(${i})"` : ''}>${escapeHtml(item.text)}</label>
+            ${canEditChecklist ? `<button type="button" class="delete-btn" aria-label="Xóa mục checklist" title="Xóa" onclick="deleteChecklistItem(${i})"><i class="bi bi-x-lg"></i></button>` : ''}
         </div>
     `).join('');
 }

@@ -632,7 +632,7 @@ function renderBriefings() {
 
         const exportDropdown = `
             <div class="dropdown d-inline-block" onclick="event.stopPropagation()">
-                <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" title="Xuất nhiều định dạng">
+                <button type="button" class="btn btn-sm btn-outline-secondary dropdown-toggle" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' title="Xuất nhiều định dạng">
                     <i class="bi bi-download"></i>
                 </button>
                 <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
@@ -3670,7 +3670,10 @@ async function saveMySignatureToServer() {
 
 async function deleteMySignatureFromServer() {
     if (typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) return;
-    if (!confirm('Xóa chữ ký mặc định đang lưu trên tài khoản của bạn?')) return;
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm('Xóa chữ ký mặc định đang lưu trên tài khoản của bạn?', { title: 'Xóa chữ ký mặc định', confirmText: 'Xóa', variant: 'danger' })
+        : confirm('Xóa chữ ký mặc định đang lưu trên tài khoản của bạn?');
+    if (!ok) return;
 
     const btn = document.getElementById('btnDeleteMySignature');
     if (btn && typeof setBtnLoading === 'function') setBtnLoading(btn, true);
@@ -3863,7 +3866,10 @@ async function deleteBriefing(id) {
         return showToast('⛔ Chỉ Admin mới có quyền xóa biên bản!', 'warning');
     }
     const briefing = globalBriefings.find(b => String(b.id) === String(id));
-    if (!confirm(`Xóa biên bản "${briefing ? briefing.title : id}"?`)) return;
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm(`Xóa biên bản "${briefing ? briefing.title : id}"?`, { title: 'Xóa biên bản', confirmText: 'Xóa biên bản', variant: 'danger' })
+        : confirm(`Xóa biên bản "${briefing ? briefing.title : id}"?`);
+    if (!ok) return;
 
     try {
         const res = await apiFetch('delete_briefing', { ...getAuthPayload(), id });

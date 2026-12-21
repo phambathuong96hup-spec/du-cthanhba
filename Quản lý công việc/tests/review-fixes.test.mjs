@@ -207,4 +207,39 @@ const rows = [
   );
 }
 
+{
+  const mixedRows = [
+    ['10', 'May doing on time', 'Doing', '', '', '', '2026-05-10', 'A', '50', '2026-05-25', '', 'To A', '2'],
+    ['11', 'May overdue task', 'Doing', '', '', '', '2026-05-01', 'A', '20', '2026-05-10', '', 'To A', '3'],
+    ['12', 'May done task', 'Done', '', '', '', '2026-05-02', 'A', '100', '2026-05-15', '', 'To A', '1'],
+    ['13', 'June doing task', 'Doing', '', '', '', '2026-06-01', 'A', '10', '2026-06-20', '', 'To A', '2'],
+  ];
+  const { sandbox, elements } = createContext();
+  vm.runInContext(`globalData = ${JSON.stringify(mixedRows)}`, sandbox);
+
+  elements.filterMonth.value = '2026-05';
+  sandbox.renderTasks();
+  assert.equal(elements['count-all'].innerText, 3, 'status counts should scope to active month filter');
+  assert.equal(elements['count-doing'].innerText, 1, 'doing count should exclude overdue tasks');
+  assert.equal(elements['count-overdue'].innerText, 1, 'overdue count should match month-scoped overdue tasks');
+  assert.equal(elements['count-done'].innerText, 1, 'done count should match month-scoped done tasks');
+
+  sandbox.filterByStatus('doing', null);
+  assert.deepEqual(
+    Array.from(sandbox.getFilteredData().map((row) => row[0])),
+    ['10'],
+    'doing tab filter should exclude overdue tasks consistently with count-doing',
+  );
+
+  sandbox.filterByStatus('overdue', null);
+  assert.equal(elements.filterStatus.value, 'Overdue', 'status tab should sync dropdown status value');
+  sandbox.filterByStatus('done', null);
+  assert.equal(elements.filterStatus.value, 'Done', 'switching status tab should not collide with previous dropdown status');
+  assert.deepEqual(
+    Array.from(sandbox.getFilteredData().map((row) => row[0])),
+    ['12'],
+    'switching from overdue to done should return done tasks cleanly',
+  );
+}
+
 console.log('quan-ly-cong-viec review fix tests passed');

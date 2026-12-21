@@ -22,6 +22,7 @@ function stopPolling() {
 }
 
 function refreshAll() {
+    if (typeof document !== 'undefined' && document.hidden) return;
     loadTaskList(true);
     loadCompliance(true);
 }

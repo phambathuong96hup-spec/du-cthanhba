@@ -25,6 +25,7 @@ for (const match of html.matchAll(refRegex)) {
   if (
     !rawRef ||
     rawRef.startsWith('#') ||
+    rawRef.startsWith('/') ||
     rawRef.startsWith('http://') ||
     rawRef.startsWith('https://') ||
     rawRef.startsWith('data:') ||

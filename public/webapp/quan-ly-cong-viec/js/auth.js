@@ -71,7 +71,7 @@ function updateMySignatureButton() {
                 btn.className = 'btn btn-sm btn-outline-success w-100 admin-only';
                 btn.innerHTML = '<i class="bi bi-pen-fill me-1"></i>Chữ ký của tôi (Đã cài)';
             } else {
-                btn.className = 'btn btn-sm btn-outline-warning text-dark w-100 admin-only';
+                btn.className = 'btn btn-sm btn-outline-warning w-100 admin-only';
                 btn.innerHTML = '<i class="bi bi-pen me-1"></i>Cài chữ ký của tôi';
             }
         }
@@ -87,7 +87,7 @@ function updateMySignatureButton() {
                 toolbarBtn.className = 'btn btn-sm btn-outline-success btn-rounded admin-only';
                 toolbarBtn.innerHTML = '<i class="bi bi-pen-fill me-1"></i>Chữ ký Admin (Đã cài)';
             } else {
-                toolbarBtn.className = 'btn btn-sm btn-outline-warning text-dark btn-rounded admin-only';
+                toolbarBtn.className = 'btn btn-sm btn-warning text-dark btn-rounded admin-only';
                 toolbarBtn.innerHTML = '<i class="bi bi-pen me-1"></i>Cài chữ ký Admin';
             }
         }
@@ -129,6 +129,7 @@ function applyLoginState() {
     const btnLogout = document.getElementById('btnLogout');
     const btnChangePin = document.getElementById('btnChangePin');
     const userDisplay = document.getElementById('userDisplay');
+    const roleBadge = document.getElementById('userRoleBadge');
 
     if (btnLogin) btnLogin.style.display = isLoggedIn ? 'none' : 'block';
     if (btnLogout) btnLogout.style.display = isLoggedIn ? 'block' : 'none';
@@ -141,6 +142,10 @@ function applyLoginState() {
 
     // Toggle admin visibility via body class — CSS handles the rest
     const isAdmin = isAdminUser(currentUser);
+    if (roleBadge) {
+        roleBadge.className = 'user-role-pill' + (isAdmin ? ' is-admin' : (isLoggedIn ? ' is-user' : ''));
+        roleBadge.textContent = isAdmin ? 'Admin' : (isLoggedIn ? 'Thành viên' : 'Chế độ xem');
+    }
     if (isAdmin) {
         document.body.classList.add('is-admin');
     } else {

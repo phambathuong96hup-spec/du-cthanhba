@@ -25,10 +25,23 @@ async function loadCompliance(silent = false) {
     try {
         const res = await apiFetch('read_compliance');
         globalCompliance = res.data || [];
-        if (!silent) checkComplianceNotifications(globalCompliance);
+        if (typeof checkComplianceNotifications === 'function') checkComplianceNotifications(globalCompliance);
         renderCompliance();
     } catch (err) {
-        if (!silent) showToast("Lỗi tải nội quy: " + err.message, 'danger');
+        if (!silent) {
+            showToast("Lỗi tải nội quy: " + err.message, 'danger');
+            const tbody = document.getElementById('complianceBody');
+            if (tbody && globalCompliance.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="7" class="text-center py-5">
+                    <i class="bi bi-wifi-off fs-2 text-danger d-block mb-2"></i>
+                    <div class="fw-semibold mb-1">Không tải được dữ liệu nội quy</div>
+                    <div class="text-muted small mb-3">${escapeHtml(err.message)}</div>
+                    <button type="button" class="btn btn-sm btn-primary-custom btn-rounded px-3" onclick="loadCompliance()">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Thử lại
+                    </button>
+                </td></tr>`;
+            }
+        }
     }
 }
 
@@ -179,7 +192,10 @@ async function deleteCompliance(encodedId) {
     const message = item
         ? `Xóa ghi nhận "${item.type}" của ${item.name}?`
         : 'Xóa ghi nhận này?';
-    if (!confirm(message)) return;
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm(message, { title: 'Xóa ghi nhận nội quy', confirmText: 'Xóa', variant: 'danger' })
+        : confirm(message);
+    if (!ok) return;
 
     try {
         const res = await apiFetch('delete_compliance', { ...getAuthPayload(), id });

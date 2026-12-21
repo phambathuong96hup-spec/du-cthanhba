@@ -24,37 +24,71 @@ function parseTaskDate(value) {
     return Number.isNaN(d.getTime()) ? null : new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
+function renderTaskSkeletons(count = 6) {
+    const tbody = document.getElementById('taskBody');
+    if (!tbody) return;
+    tbody.innerHTML = Array.from({ length: count }).map(() => `
+        <tr>
+            <td class="text-center"><div class="skeleton mx-auto" style="height:14px;width:24px"></div></td>
+            <td>
+                <div class="skeleton mb-1" style="height:14px;width:72%"></div>
+                <div class="skeleton" style="height:10px;width:36%"></div>
+            </td>
+            <td class="text-center"><div class="skeleton mx-auto" style="height:20px;width:46px;border-radius:999px"></div></td>
+            <td><div class="skeleton" style="height:10px;width:100%"></div></td>
+            <td><div class="skeleton" style="height:24px;width:54px;border-radius:8px"></div></td>
+            <td><div class="skeleton" style="height:20px;width:74px;border-radius:6px"></div></td>
+            <td><div class="skeleton" style="height:22px;width:78px;border-radius:999px"></div></td>
+            <td class="text-center"><div class="skeleton mx-auto" style="height:28px;width:64px;border-radius:999px"></div></td>
+        </tr>`).join('');
+}
+
 async function loadTaskList(silent = false) {
+    if (!silent && globalData.length === 0) {
+        renderTaskSkeletons();
+    }
     try {
         const res = await apiFetch(null);
         globalData = res.data || [];
-        if (!silent) checkTaskNotifications(globalData);
+        if (typeof checkTaskNotifications === 'function') checkTaskNotifications(globalData);
         populateFilter();
         renderTasks();
-        if (typeof currentView !== 'undefined' && currentView === 'kanban') {
-            if(typeof renderKanban === 'function') renderKanban();
+        if (typeof currentView !== 'undefined' && currentView === 'kanban' && typeof renderKanban === 'function') {
+            renderKanban();
+        }
+        if (typeof currentView !== 'undefined' && currentView === 'calendar' && typeof renderTaskCalendar === 'function') {
+            renderTaskCalendar();
         }
     } catch (err) {
-        if (!silent) showToast("Lỗi tải công việc: " + err.message, 'danger');
+        if (!silent) {
+            showToast("Lỗi tải công việc: " + err.message, 'danger');
+            const tbody = document.getElementById('taskBody');
+            if (tbody && globalData.length === 0) {
+                tbody.innerHTML = `<tr><td colspan="8" class="text-center py-5">
+                    <i class="bi bi-wifi-off fs-2 text-danger d-block mb-2"></i>
+                    <div class="fw-semibold mb-1">Không tải được danh sách công việc</div>
+                    <div class="text-muted small mb-3">${escapeHtml(err.message)}</div>
+                    <button type="button" class="btn btn-sm btn-primary-custom btn-rounded px-3" onclick="loadTaskList()">
+                        <i class="bi bi-arrow-clockwise me-1"></i>Thử lại
+                    </button>
+                </td></tr>`;
+            }
+        }
     }
 }
 
-function getFilteredData() {
+function getBaseFilteredData() {
     const today = getToday();
     const searchVal = (document.getElementById('searchInput')?.value || '').toLowerCase();
     const groupVal = document.getElementById('filterGroup')?.value || '';
     const assigneeVal = document.getElementById('filterAssignee')?.value || '';
-    const statusVal = document.getElementById('filterStatus')?.value || '';
     const diffVal = document.getElementById('filterDifficulty')?.value || '';
     const monthVal = document.getElementById('filterMonth')?.value || '';
     const quickFilterMode = document.getElementById('quickFilterMode')?.value || '';
 
     return globalData.filter(r => {
-        const rawSt = String(r[2]).trim();
-        const status = getEffectiveStatus(rawSt, r[6]);
         const dlRaw = r[9] || r[4];
         const dlDate = parseTaskDate(dlRaw);
-        const isOverdue = dlDate && dlDate < today && status !== 'Done' && status !== 'Waiting';
 
         if (quickFilterMode === '7days' || quickFilterMode === '30days') {
             if (!dlDate) return false;
@@ -70,8 +104,34 @@ function getFilteredData() {
             if (dlMonth !== monthVal) return false;
         }
 
+        // Text search
+        if (searchVal) {
+            const text = [r[1], r[5], r[7], r[11]].join(' ').toLowerCase();
+            if (!text.includes(searchVal)) return false;
+        }
+
+        // Dropdown filters
+        if (groupVal && String(r[11]) !== groupVal) return false;
+        if (assigneeVal && !getTaskAssignees(r).includes(assigneeVal)) return false;
+        if (diffVal && String(r[12]) !== diffVal) return false;
+
+        return true;
+    });
+}
+
+function getFilteredData() {
+    const today = getToday();
+    const statusVal = document.getElementById('filterStatus')?.value || '';
+
+    return getBaseFilteredData().filter(r => {
+        const rawSt = String(r[2]).trim();
+        const status = getEffectiveStatus(rawSt, r[6]);
+        const dlRaw = r[9] || r[4];
+        const dlDate = parseTaskDate(dlRaw);
+        const isOverdue = dlDate && dlDate < today && status !== 'Done' && status !== 'Waiting';
+
         // Status tab filter
-        if (currentStatusFilter === 'doing' && status !== 'Doing' && !isOverdue) return false;
+        if (currentStatusFilter === 'doing' && (status !== 'Doing' || isOverdue)) return false;
         if (currentStatusFilter === 'done' && status !== 'Done') return false;
         if (currentStatusFilter === 'waiting' && status !== 'Waiting') return false;
         if (currentStatusFilter === 'overdue' && !isOverdue) return false;
@@ -83,17 +143,6 @@ function getFilteredData() {
         if (statusVal === 'Waiting' && status !== 'Waiting') return false;
         if (statusVal === 'Overdue' && !isOverdue) return false;
         if (statusVal === 'NewTask' && status !== 'Todo') return false;
-
-        // Text search
-        if (searchVal) {
-            const text = [r[1], r[5], r[7], r[11]].join(' ').toLowerCase();
-            if (!text.includes(searchVal)) return false;
-        }
-
-        // Dropdown filters
-        if (groupVal && String(r[11]) !== groupVal) return false;
-        if (assigneeVal && !getTaskAssignees(r).includes(assigneeVal)) return false;
-        if (diffVal && String(r[12]) !== diffVal) return false;
 
         return true;
     });
@@ -156,12 +205,19 @@ function populateFilter() {
     if (sAsgn && prevAsgn) sAsgn.value = prevAsgn;
 }
 
-function applyFilters() {
-    currentPage = 1;
+function refreshActiveTaskViews() {
     renderTasks();
     if (typeof currentView !== 'undefined' && currentView === 'kanban' && typeof renderKanban === 'function') {
         renderKanban();
     }
+    if (typeof currentView !== 'undefined' && currentView === 'calendar' && typeof renderTaskCalendar === 'function') {
+        renderTaskCalendar();
+    }
+}
+
+function applyFilters() {
+    currentPage = 1;
+    refreshActiveTaskViews();
     if (typeof syncSidebarMonthHighlight === 'function') {
         syncSidebarMonthHighlight();
     }
@@ -169,19 +225,39 @@ function applyFilters() {
 
 function syncSearch(val) {
     const searchInput = document.getElementById('searchInput');
-    if(searchInput) searchInput.value = val;
+    if (searchInput) searchInput.value = val;
+    applyFilters();
+}
+
+function syncStatusDropdownToTab() {
+    const statusVal = document.getElementById('filterStatus')?.value || '';
+    const map = { '': 'all', 'Doing': 'doing', 'Done': 'done', 'Waiting': 'waiting', 'Overdue': 'overdue', 'NewTask': 'todo' };
+    currentStatusFilter = map[statusVal] || 'all';
+    document.querySelectorAll('.status-tab').forEach(t => {
+        t.classList.toggle('active', t.dataset?.status === currentStatusFilter);
+    });
+    const overdueChip = document.querySelector('.chip-btn.chip-danger');
+    if (overdueChip) overdueChip.classList.toggle('active', currentStatusFilter === 'overdue');
     applyFilters();
 }
 
 function filterByStatus(status, btn) {
-    currentStatusFilter = status;
+    currentStatusFilter = status || 'all';
     currentPage = 1;
-    document.querySelectorAll('.status-tab').forEach(t => t.classList.remove('active'));
-    if (btn) btn.classList.add('active');
-    renderTasks();
-    if (typeof currentView !== 'undefined' && currentView === 'kanban' && typeof renderKanban === 'function') {
-        renderKanban();
-    }
+
+    const statusSelect = document.getElementById('filterStatus');
+    const reverseMap = { all: '', doing: 'Doing', done: 'Done', waiting: 'Waiting', overdue: 'Overdue', todo: 'NewTask' };
+    if (statusSelect) statusSelect.value = reverseMap[currentStatusFilter] ?? '';
+
+    document.querySelectorAll('.status-tab').forEach(t => {
+        const isMatch = btn ? t === btn : t.dataset?.status === currentStatusFilter;
+        t.classList.toggle('active', isMatch);
+    });
+
+    const overdueChip = document.querySelector('.chip-btn.chip-danger');
+    if (overdueChip) overdueChip.classList.toggle('active', currentStatusFilter === 'overdue');
+
+    refreshActiveTaskViews();
 }
 
 function renderTasks() {
@@ -259,7 +335,6 @@ function renderTasks() {
         // Action Buttons Logic
         const currentNormName = currentUser ? normalizeStaffName(currentUser.name) : '';
         let isOwner = currentUser && (isAdminUser(currentUser) || assignees.includes(currentNormName));
-        let disableControl = isOwner ? "" : "pointer-events: none; opacity: 0.6;";
         let fileUrl = r[13] || "";
 
         let actionBtns = '';
@@ -268,7 +343,7 @@ function renderTasks() {
             : '';
 
         if (status === 'Done') {
-            actionBtns = '<span class="text-success"><i class="bi bi-check-circle-fill fs-5"></i></span>';
+            actionBtns = '<span class="text-success" title="Đã hoàn thành"><i class="bi bi-check-circle-fill fs-5"></i></span>';
         } else if (status === 'Waiting') {
             actionBtns = attachLink;
             if (currentUser && isAdminUser(currentUser)) {
@@ -281,10 +356,15 @@ function renderTasks() {
         } else {
             if (currentUser && isAdminUser(currentUser)) {
                 actionBtns = `<button class="btn btn-sm btn-outline-success rounded-pill px-3" onclick="event.stopPropagation();approveTask(${jsArg(id)})">Duyệt ngay</button>`;
+            } else if (isOwner) {
+                actionBtns = `<button class="btn btn-sm btn-primary-custom py-1 px-2" style="font-size:0.8rem" onclick="event.stopPropagation();openReportModal(${jsArg(id)})" title="Gửi báo cáo hoàn thành"><i class="bi bi-send-fill"></i></button>`;
             } else {
-                actionBtns = `<div style="${disableControl}">
-                    <button class="btn btn-sm btn-primary-custom py-1 px-2" style="font-size:0.8rem" onclick="event.stopPropagation();openReportModal(${jsArg(id)})" title="Báo cáo"><i class="bi bi-send-fill"></i></button>
-                </div>`;
+                const disabledTip = currentUser
+                    ? 'Chỉ người được giao hoặc Admin mới báo cáo được'
+                    : 'Đăng nhập để gửi báo cáo công việc';
+                actionBtns = `<span class="d-inline-block" title="${escapeAttr(disabledTip)}" onclick="event.stopPropagation()">
+                    <button type="button" class="btn btn-sm btn-primary-custom py-1 px-2" style="font-size:0.8rem;opacity:0.45" disabled aria-label="${escapeAttr(disabledTip)}"><i class="bi bi-send-fill"></i></button>
+                </span>`;
             }
         }
 
@@ -318,8 +398,9 @@ function renderTasks() {
 function updateStatusCounts() {
     const today = getToday();
     let counts = { all: 0, doing: 0, done: 0, waiting: 0, overdue: 0, todo: 0 };
+    const scopedRows = getBaseFilteredData();
 
-    globalData.forEach(r => {
+    scopedRows.forEach(r => {
         const rawSt = String(r[2]).trim();
         const status = getEffectiveStatus(rawSt, r[6]);
         const dlDate = parseTaskDate(r[9] || r[4]);
@@ -562,9 +643,11 @@ async function startTask(id) {
 }
 
 async function updateProgress(id) {
-    const val = prompt("Nhập tiến độ mới (0-100):", "");
+    const val = typeof appPrompt === 'function'
+        ? await appPrompt("Nhập tiến độ mới (0-100):", "", { title: "Cập nhật tiến độ", inputType: "number", placeholder: "0 - 100" })
+        : prompt("Nhập tiến độ mới (0-100):", "");
     if (val === null) return;
-    const prog = parseInt(val);
+    const prog = parseInt(val, 10);
     if (isNaN(prog) || prog < 0 || prog > 100) return showToast("Giá trị không hợp lệ!", 'warning');
 
     try {
@@ -581,7 +664,10 @@ async function updateProgress(id) {
 }
 
 async function approveDone(id) {
-    if (!confirm("Duyệt hoàn thành công việc này?")) return;
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm("Duyệt hoàn thành công việc này?", { title: "Duyệt hoàn thành", confirmText: "Duyệt xong", variant: "success" })
+        : confirm("Duyệt hoàn thành công việc này?");
+    if (!ok) return;
     try {
         const res = await apiFetch('approve_done', { ...getAuthPayload(), id });
         if (res.status === 'error') throw new Error(res.message || 'Không thể duyệt hoàn thành');
@@ -592,59 +678,75 @@ async function approveDone(id) {
     }
 }
 
-
-
 function resetFilters() {
-    document.getElementById('searchInput').value = '';
-    document.getElementById('filterGroup').value = '';
-    document.getElementById('filterAssignee').value = '';
-    document.getElementById('filterStatus').value = '';
-    document.getElementById('filterDifficulty').value = '';
-    document.getElementById('filterMonth').value = '';
-    document.getElementById('quickFilterMode').value = '';
+    const setVal = (id, v) => { const el = document.getElementById(id); if (el) el.value = v; };
+    setVal('searchInput', '');
+    setVal('filterGroup', '');
+    setVal('filterAssignee', '');
+    setVal('filterStatus', '');
+    setVal('filterDifficulty', '');
+    setVal('filterMonth', '');
+    setVal('quickFilterMode', '');
     document.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
     currentStatusFilter = 'all';
     document.querySelectorAll('.status-tab').forEach(t => t.classList.remove('active'));
     document.querySelector('.status-tab[data-status="all"]')?.classList.add('active');
     currentPage = 1;
-    renderTasks();
-    if (typeof currentView !== 'undefined' && currentView === 'kanban' && typeof renderKanban === 'function') {
-        renderKanban();
-    }
+    refreshActiveTaskViews();
     if (typeof syncSidebarMonthHighlight === 'function') {
         syncSidebarMonthHighlight();
     }
 }
 
 /**
- * Quick Filter: 7 days / 30 days / overdue
+ * Quick Filter: 7 days / 30 days / overdue (toggleable)
  */
 function applyQuickFilter(mode, btn) {
-    // Highlight active button
+    const wasActive = btn ? btn.classList.contains('active') : false;
     document.querySelectorAll('.chip-btn').forEach(b => b.classList.remove('active'));
-    if (btn) btn.classList.add('active');
 
     const monthInput = document.getElementById('filterMonth');
     const quickFilterInput = document.getElementById('quickFilterMode');
+    const statusSelect = document.getElementById('filterStatus');
+
+    if (wasActive) {
+        if (quickFilterInput) quickFilterInput.value = '';
+        if (mode === 'overdue') {
+            currentStatusFilter = 'all';
+            if (statusSelect) statusSelect.value = '';
+            document.querySelectorAll('.status-tab').forEach(t => {
+                t.classList.toggle('active', t.dataset?.status === 'all');
+            });
+        }
+        currentPage = 1;
+        refreshActiveTaskViews();
+        if (typeof syncSidebarMonthHighlight === 'function') syncSidebarMonthHighlight();
+        return;
+    }
+
+    if (btn) btn.classList.add('active');
     if (monthInput) monthInput.value = '';
     if (quickFilterInput) quickFilterInput.value = '';
 
-    // Clear other filters
-    document.getElementById('filterStatus').value = '';
-    currentStatusFilter = 'all';
-
     if (mode === 'overdue') {
-        // Show overdue tasks only
-        document.getElementById('filterStatus').value = 'Overdue';
-    } else if (mode === '7days') {
-        if (quickFilterInput) quickFilterInput.value = '7days';
-    } else if (mode === '30days') {
-        if (quickFilterInput) quickFilterInput.value = '30days';
+        currentStatusFilter = 'overdue';
+        if (statusSelect) statusSelect.value = 'Overdue';
+        document.querySelectorAll('.status-tab').forEach(t => {
+            t.classList.toggle('active', t.dataset?.status === 'overdue');
+        });
+    } else {
+        currentStatusFilter = 'all';
+        if (statusSelect) statusSelect.value = '';
+        document.querySelectorAll('.status-tab').forEach(t => {
+            t.classList.toggle('active', t.dataset?.status === 'all');
+        });
+        if (mode === '7days' && quickFilterInput) quickFilterInput.value = '7days';
+        if (mode === '30days' && quickFilterInput) quickFilterInput.value = '30days';
     }
 
     currentPage = 1;
-    renderTasks();
-    if (typeof currentView !== 'undefined' && currentView === 'kanban' && typeof renderKanban === 'function') {
-        renderKanban();
+    refreshActiveTaskViews();
+    if (typeof syncSidebarMonthHighlight === 'function') {
+        syncSidebarMonthHighlight();
     }
 }

@@ -15,7 +15,14 @@ async function deleteTaskFromDetail() {
     const task = globalData.find(r => r[0] == currentDetailTaskId);
     const taskName = task ? task[1] : currentDetailTaskId;
 
-    if (!confirm('Bạn chắc chắn muốn XÓA công việc:\n"' + taskName + '"?\n\nHành động này không thể hoàn tác.')) {
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm('Bạn chắc chắn muốn xóa công việc:\n"' + taskName + '"?\n\nHành động này không thể hoàn tác.', {
+            title: 'Xóa công việc',
+            confirmText: 'Xóa vĩnh viễn',
+            variant: 'danger'
+        })
+        : confirm('Bạn chắc chắn muốn XÓA công việc:\n"' + taskName + '"?\n\nHành động này không thể hoàn tác.');
+    if (!ok) {
         return;
     }
 
@@ -43,12 +50,17 @@ function editTaskFromDetail() {
     }
     if (!currentDetailTaskId) return;
 
-    const detailModal = bootstrap.Modal.getInstance(document.getElementById('taskDetailModal'));
-    if (detailModal) detailModal.hide();
-
-    setTimeout(function() {
-        openEditTask(currentDetailTaskId);
-    }, 350);
+    const targetId = currentDetailTaskId;
+    const detailEl = document.getElementById('taskDetailModal');
+    const detailModal = detailEl ? bootstrap.Modal.getInstance(detailEl) : null;
+    if (detailEl && detailModal && detailEl.classList.contains('show')) {
+        detailEl.addEventListener('hidden.bs.modal', function() {
+            openEditTask(targetId);
+        }, { once: true });
+        detailModal.hide();
+    } else {
+        openEditTask(targetId);
+    }
 }
 
 /**
@@ -119,7 +131,10 @@ async function triggerTaskEmail(id) {
     }
     const task = globalData.find(t => t[0] == id);
     if (!task) return showToast('Không tìm thấy công việc!', 'warning');
-    if (!confirm("Bạn muốn gửi mail nhắc nhở công việc này?")) return;
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm("Bạn muốn gửi mail nhắc nhở công việc này?", { title: "Gửi mail nhắc nhở", confirmText: "Gửi mail" })
+        : confirm("Bạn muốn gửi mail nhắc nhở công việc này?");
+    if (!ok) return;
     
     try {
         const res = await apiFetch('send_email_manual', {
@@ -143,7 +158,10 @@ async function triggerBulkEmail(btn) {
     if (!currentUser || !isAdminUser(currentUser)) {
         return showToast('⛔ Chỉ Admin mới có quyền gửi mail!', 'warning');
     }
-    if (!confirm("Gửi mail nhắc nhở cho tất cả các công việc Chưa xong & Quá hạn?")) return;
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm("Gửi mail nhắc nhở cho tất cả các công việc Chưa xong & Quá hạn?", { title: "Gửi mail hàng loạt", confirmText: "Gửi ngay", variant: "warning" })
+        : confirm("Gửi mail nhắc nhở cho tất cả các công việc Chưa xong & Quá hạn?");
+    if (!ok) return;
     
     const originalText = btn.innerHTML;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Đang gửi...';
@@ -168,7 +186,10 @@ async function triggerNormalizeAssignees(btn) {
     if (!currentUser || !isAdminUser(currentUser)) {
         return showToast('⛔ Chỉ Admin mới có quyền chuẩn hóa!', 'warning');
     }
-    if (!confirm("Chuẩn hóa toàn bộ tên nhân sự trong Google Sheet theo danh sách Users chính thức?")) return;
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm("Chuẩn hóa toàn bộ tên nhân sự trong Google Sheet theo danh sách Users chính thức?", { title: "Chuẩn hóa tên nhân sự", confirmText: "Chuẩn hóa" })
+        : confirm("Chuẩn hóa toàn bộ tên nhân sự trong Google Sheet theo danh sách Users chính thức?");
+    if (!ok) return;
 
     const originalText = btn.innerHTML;
     btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Đang xử lý...';
@@ -307,28 +328,38 @@ async function submitReport() {
     }
 }
 
-function approveTask(id) {
+async function approveTask(id) {
     if(!currentUser || !isAdminUser(currentUser)) return showToast("⛔ Chỉ Admin mới được duyệt!", 'warning');
-    if(!confirm('Duyệt hoàn thành công việc này?')) return;
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm('Duyệt hoàn thành công việc này?', { title: 'Duyệt hoàn thành', confirmText: 'Duyệt xong', variant: 'success' })
+        : confirm('Duyệt hoàn thành công việc này?');
+    if(!ok) return;
 
     // Reuse centralized logic via apiFetch
-    apiFetch('approve_done', { ...getAuthPayload(), id })
-        .then(res => {
-            if (res.status === 'error') throw new Error(res.message || 'Lỗi duyệt');
-            showToast("Đã duyệt báo cáo thành công!", 'success'); loadTaskList();
-        })
-        .catch(err => showToast(err.message || "Lỗi duyệt", 'danger'));
+    try {
+        const res = await apiFetch('approve_done', { ...getAuthPayload(), id });
+        if (res.status === 'error') throw new Error(res.message || 'Lỗi duyệt');
+        showToast("Đã duyệt báo cáo thành công!", 'success');
+        loadTaskList();
+    } catch (err) {
+        showToast(err.message || "Lỗi duyệt", 'danger');
+    }
 }
 
-function rejectTask(id) {
+async function rejectTask(id) {
     if(!currentUser || !isAdminUser(currentUser)) return showToast("⛔ Chỉ Admin mới được duyệt!", 'warning');
-    if(!confirm('Trả lại báo cáo này?')) return;
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm('Trả lại báo cáo này để nhân sự hoàn thiện lại?', { title: 'Trả lại báo cáo', confirmText: 'Trả lại', variant: 'danger' })
+        : confirm('Trả lại báo cáo này?');
+    if(!ok) return;
 
     // Reuse centralized logic via apiFetch — calls reject_done (NOT update_progress)
-    apiFetch('reject_done', { ...getAuthPayload(), id })
-        .then(res => {
-            if (res.status === 'error') throw new Error(res.message || 'Lỗi reject');
-            showToast("Đã trả lại báo cáo!", 'warning'); loadTaskList();
-        })
-        .catch(err => showToast(err.message || "Lỗi reject", 'danger'));
+    try {
+        const res = await apiFetch('reject_done', { ...getAuthPayload(), id });
+        if (res.status === 'error') throw new Error(res.message || 'Lỗi reject');
+        showToast("Đã trả lại báo cáo!", 'warning');
+        loadTaskList();
+    } catch (err) {
+        showToast(err.message || "Lỗi reject", 'danger');
+    }
 }
