@@ -2,7 +2,7 @@
    Config — Constants & Staff Directory (Họ tên & Chức vụ tách riêng)
    ═══════════════════════════════════════════ */
 
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwncnt3Ja9uKt2oYnEYUsIrbbO6v6u4-Ywa5fKcIgj2H1q5leqVxkj6NVyWBdmkYFerZg/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwwwO6wmGjg8lh0a4TmyBaVRBLp5rap8FR7nEJw1GPahPhb-5k9-wHMmhsaeOZD-Dp2DQ/exec";
 
 const GROUP_LIST = [
     "Tổ kho", "Tổ Dược lâm sàng", "Tổ Trang thiết bị",
