@@ -69,22 +69,36 @@ function buildPrintableDocumentHtml(title, bodyHtml, isWord = false) {
     const wordAttrs = isWord
         ? `xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"`
         : '';
-    const fontStack = isWord ? '"Times New Roman", serif' : '"Manrope", Arial, sans-serif';
+    const isEmulationDoc = String(bodyHtml || '').includes('emulation-doc-paper');
+    const fontStack = (isWord || isEmulationDoc) ? '"Times New Roman", Times, serif' : '"Manrope", Arial, sans-serif';
+    const pageMargin = isEmulationDoc ? '20mm 18mm 20mm 25mm' : '14mm 12mm';
+    const baseFontSize = isEmulationDoc ? '13pt' : '11pt';
     return `<!DOCTYPE html>
 <html lang="vi" ${wordAttrs}>
 <head>
 <meta charset="UTF-8">
 <title>${escapeExportHtml(title)}</title>
 <style>
-@page { size: A4; margin: 14mm 12mm; }
-body { font-family: ${fontStack}; font-size: 11pt; line-height: 1.45; color: #111827; margin: 0; padding: 16px; }
-h1, h2, h3 { color: #0f172a; margin-top: 0; }
+@page { size: A4; margin: ${pageMargin}; }
+body { font-family: ${fontStack}; font-size: ${baseFontSize}; line-height: 1.48; color: ${isEmulationDoc ? '#000000' : '#111827'}; margin: 0; padding: ${isEmulationDoc ? '8px 16px' : '16px'}; }
+h1, h2, h3 { color: ${isEmulationDoc ? '#000000' : '#0f172a'}; margin-top: 0; }
 table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
 th, td { border: 1px solid #475569; padding: 6px 8px; vertical-align: top; text-align: left; font-size: 10pt; }
 th { background: #f1f5f9; font-weight: 700; text-align: center; }
 .doc-noborder td { border: none; padding: 3px 4px; }
 .doc-dept-row td { background: #e2e8f0; font-weight: 700; }
 .doc-sec-hdr td { background: #f8fafc; font-weight: 700; }
+.emulation-doc-paper { font-family: "Times New Roman", Times, serif; font-size: 13pt; line-height: 1.48; color: #000000; }
+.emulation-doc-paper .emu-national { text-align: center; font-weight: 700; font-size: 13pt; line-height: 1.35; }
+.emulation-doc-paper .emu-motto { text-align: center; font-weight: 700; font-size: 13.5pt; margin-bottom: 18px; }
+.emulation-doc-paper .emu-motto span { display: inline-block; border-bottom: 1px solid #000000; padding-bottom: 3px; }
+.emulation-doc-paper .emu-title { text-align: center; font-weight: 700; font-size: 14pt; line-height: 1.45; margin: 12px 0 14px; }
+.emulation-doc-paper .emu-heading { font-weight: 700; margin: 10px 0 4px; }
+.emulation-doc-paper .emu-subheading { font-weight: 700; margin: 6px 0 4px; }
+.emulation-doc-paper .emu-org-line { margin: 3px 0 3px 32px; text-align: justify; }
+.emulation-doc-paper .emu-p { text-indent: 1.1cm; text-align: justify; margin: 5px 0; }
+.emulation-doc-paper table.doc-noborder { border: none; margin-top: 18px; page-break-inside: avoid; }
+.emulation-doc-paper table.doc-noborder td { border: none; background: transparent; padding: 4px 8px; font-family: "Times New Roman", Times, serif; font-size: 13pt; }
 .kpi-grid { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
 .kpi-item { border: 1px solid #cbd5e1; border-radius: 8px; padding: 8px 14px; min-width: 110px; }
 .kpi-label { font-size: 9pt; color: #64748b; font-weight: 700; }

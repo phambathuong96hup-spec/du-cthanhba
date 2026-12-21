@@ -520,4 +520,66 @@ vm.runInContext(`
   assert.equal(pickerHtml.includes('data-reporter-name="Phạm Bá Thương"'), true);
 }
 
+// 11. Test Emulation Review Minutes (Trích biên bản bình xét thi đua) template & exports
+{
+  const nextDec = sandbox.computeNextMonthYear(12, 2026);
+  assert.equal(nextDec.month, 1);
+  assert.equal(nextDec.year, 2027);
+
+  const emuPayload = sandbox.createEmptyEmulationPayload('2026-11-04');
+  assert.equal(emuPayload.docType, 'emulation');
+  assert.equal(emuPayload.emulation.reviewMonth, '10');
+  assert.equal(emuPayload.emulation.reviewYear, '2026');
+  assert.equal(emuPayload.emulation.nextMonth, '11');
+  assert.equal(emuPayload.emulation.nextYear, '2026');
+
+  emuPayload.admin.meetingTime = '11h30p';
+  emuPayload.admin.secretaryName = 'Hà Thị Thảo';
+  emuPayload.admin.totalCount = '15';
+  emuPayload.admin.attendedCount = '14';
+  emuPayload.admin.absentNote = '01 đ/c nghỉ thai sản';
+  emuPayload.emulation.consensusLine = 'Cuộc họp thông qua và kết thúc nhất trí toàn khoa 14/14 =100%.';
+
+  const emuRecord = {
+    id: 'BB-EMU-10',
+    meetingDate: '2026-11-04',
+    title: 'Trích biên bản họp Khoa Dược bình xét thi đua tháng 10 năm 2026',
+    chairName: 'Nguyễn Thị Hương Giang',
+    secretaryName: 'Hà Thị Thảo',
+    status: 'Signed',
+    payload: emuPayload,
+    adminSignature: {
+      signedBy: 'Nguyễn Thị Hương Giang',
+      signedAtDisplay: '04/11/2026 12:00:00',
+      signatureDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    },
+  };
+
+  assert.equal(sandbox.getBriefingDocType(emuRecord), 'emulation');
+  const emuHtml = sandbox.buildBriefingDocumentHtml(emuRecord);
+  assert.equal(emuHtml.includes('emulation-doc-paper'), true);
+  assert.equal(emuHtml.includes('TRÍCH BIÊN BẢN HỌP KHOA DƯỢC BÌNH XÉT THI ĐUA'), true);
+  assert.equal(emuHtml.includes('THÁNG 10 NĂM 2026'), true);
+  assert.equal(emuHtml.includes('11h30p ngày 04/11/2026'), true);
+  assert.equal(emuHtml.includes('Đ/c Hà Thị Thảo'), true);
+  assert.equal(emuHtml.includes('Tổng số: 15 đồng chí. Có mặt: 14/15 (01 đ/c nghỉ thai sản)'), true);
+  assert.equal(emuHtml.includes('1. TỔNG KẾT CÔNG TÁC DƯỢC THÁNG 10 NĂM 2026'), true);
+  assert.equal(emuHtml.includes('2. PHƯƠNG HƯỚNG HOẠT ĐỘNG THÁNG 11 NĂM 2026'), true);
+  assert.equal(emuHtml.includes('III. ĐÁNH GIÁ VIÊN CHỨC TRONG KHOA THÁNG 10 NĂM 2026'), true);
+  assert.equal(emuHtml.includes('THƯ KÝ'), true);
+  assert.equal(emuHtml.includes('TRƯỞNG KHOA'), true);
+  assert.equal(emuHtml.includes('data:image/png;base64,'), true, 'Signed emulation minutes must embed Admin signature');
+
+  // Verify Word/PDF/Excel/JSON export of emulation minutes
+  vm.runInContext(`globalBriefings = [${JSON.stringify(emuRecord)}]`, sandbox);
+  const dlBefore = downloads.length;
+  const xlsxBefore = xlsxWorkbooks.length;
+  sandbox.exportBriefingSingle('BB-EMU-10', 'doc');
+  sandbox.exportBriefingSingle('BB-EMU-10', 'html');
+  sandbox.exportBriefingSingle('BB-EMU-10', 'xlsx');
+  assert.equal(downloads.length, dlBefore + 2);
+  assert.equal(downloads[dlBefore].download.startsWith('BienBanBinhXetThiDua_T10_2026_BB-EMU-10'), true);
+  assert.equal(xlsxWorkbooks.length, xlsxBefore + 1);
+}
+
 console.log('quan-ly-cong-viec briefing and exporter tests passed');

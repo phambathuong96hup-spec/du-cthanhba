@@ -35,6 +35,7 @@ function createEmptyBriefingPayload(dateStr = '') {
     const totalStaff = typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF) ? ALL_STAFF.length : 18;
 
     return {
+        docType: 'briefing',
         admin: {
             chairName: chairDefault,
             chairTitle: chairPosition,
@@ -219,7 +220,138 @@ function formatBriefingAbsentHtml(adm) {
     return `- Vắng: <b>${entries.length}</b> đồng chí${lines}`;
 }
 
+function getBriefingDocType(recordOrPayload) {
+    if (!recordOrPayload) return 'briefing';
+    if (recordOrPayload.docType === 'emulation') return 'emulation';
+    if (recordOrPayload.payload && recordOrPayload.payload.docType === 'emulation') return 'emulation';
+    return 'briefing';
+}
+
+function computeNextMonthYear(month, year) {
+    const m = Math.max(1, Math.min(12, parseInt(String(month || 1), 10) || 1));
+    const y = parseInt(String(year || new Date().getFullYear()), 10) || new Date().getFullYear();
+    return m === 12 ? { month: 1, year: y + 1 } : { month: m + 1, year: y };
+}
+
+function getDefaultEmulationTexts(reviewMonth, reviewYear, attendedCount) {
+    const m = String(reviewMonth || 1);
+    const y = String(reviewYear || new Date().getFullYear());
+    const att = String(attendedCount || 0);
+    return {
+        advantages: [
+            'Về cơ bản khoa đã cung ứng đầy đủ kịp thời thuốc, vật tư y tế, hoá chất… để phục vụ công tác khám chữa bệnh cho bệnh nhân.',
+            'Các thuốc và vật tư y tế đều được mua theo đúng qui định của Sở Y tế và qui định của Trung tâm.',
+            'Công tác kho bảo quản thuốc, dược chính, dược lâm sàng và thông tin thuốc… đều được đảm bảo theo đúng qui định.',
+            'Các vị trí cấp phát thuốc kho nội trú, ngoại trú tới tay người bệnh đảm bảo không để xảy ra sai sót nhầm lẫn thuốc. Tinh thần thái độ phục vụ bệnh nhân tốt.',
+        ].join('\n'),
+        difficulties: 'Còn thiếu nhân lực làm công tác dược lâm sàng.',
+        directions: [
+            'Cung cấp nhanh kịp thời về số lượng và chất lượng các thuốc, vật tư, hoá chất… nhằm đảm bảo cho công tác khám chữa bệnh.',
+            'Thường xuyên cập nhật các văn bản chỉ đạo cấp trên đảm bảo chế độ báo cáo đầy đủ đúng qui định.',
+            'Nâng cao tinh thần trách nhiệm và học hỏi kinh nghiệm làm việc, tự học hỏi kiến thức chuyên môn để nâng cao năng lực làm việc hoàn thành nhiệm vụ được phân công.',
+            'Phân tích dữ liệu xuất toán thuốc.',
+            'Công tác khác duy trì đảm bảo tham gia đầy đủ.',
+        ].join('\n'),
+        evaluationSummary: `Các thành viên trong khoa tự kiểm điểm bản thân trong hoàn thành công việc trong tháng ${m} năm ${y} về ngày công lao động và mức độ hoàn thành công việc. Đ/c Trưởng khoa nhận xét từng thành viên trong khoa trong thực hiện nhiệm vụ được, đảm bảo ngày công lao động, tinh thần hỗ trợ với đồng nghiệp trong thực hiện nhiệm vụ. Trong thực hiện quy tắc ứng xử, ý thức tổ chức kỷ luật, các lỗi vi phạm các qui định qui chế của đơn vị trong tháng. Hầu hết cán bộ khoa nghiêm túc thực hiện đúng chuyên môn, nội quy của đơn vị.( chi tiết có file đính kèm).`,
+        consensusLine: `Cuộc họp thông qua và kết thúc nhất trí toàn khoa ${att}/${att} =100%.`,
+    };
+}
+
+function createEmptyEmulationPayload(dateStr = '') {
+    const todayIso = dateStr || (typeof toDateInputValue === 'function' ? toDateInputValue(new Date()) : new Date().toISOString().slice(0, 10));
+    const refDate = /^\d{4}-\d{2}-\d{2}/.test(todayIso)
+        ? new Date(Number(todayIso.slice(0, 4)), Number(todayIso.slice(5, 7)) - 1, Number(todayIso.slice(8, 10)))
+        : new Date();
+    // Mặc định kỳ bình xét là tháng trước liền kề nếu họp đầu tháng, hoặc tháng hiện tại nếu họp cuối tháng
+    let reviewMonth = refDate.getMonth() + 1;
+    let reviewYear = refDate.getFullYear();
+    if (refDate.getDate() <= 15) {
+        if (reviewMonth === 1) { reviewMonth = 12; reviewYear -= 1; }
+        else reviewMonth -= 1;
+    }
+    const nextPeriod = computeNextMonthYear(reviewMonth, reviewYear);
+
+    const userRawName = typeof currentUser !== 'undefined' && currentUser?.name ? currentUser.name : '';
+    const userFullName = typeof splitStaffNameAndPosition === 'function'
+        ? splitStaffNameAndPosition(userRawName).name
+        : userRawName;
+    const chairDefault = 'Nguyễn Thị Hương Giang';
+    const totalStaff = typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF) && ALL_STAFF.length > 0 ? ALL_STAFF.length : 15;
+    const defaults = getDefaultEmulationTexts(reviewMonth, reviewYear, totalStaff);
+
+    return {
+        docType: 'emulation',
+        admin: {
+            meetingDate: todayIso,
+            meetingTime: '11h30p',
+            location: 'Khoa Dược - Vật Tư- TBYT',
+            chairName: chairDefault,
+            chairTitle: 'Trưởng Khoa',
+            secretaryName: userFullName || 'Hà Thị Thảo',
+            secretaryTitle: 'Thư ký',
+            totalCount: String(totalStaff),
+            attendedCount: String(totalStaff),
+            absentCount: '0',
+            absentNote: '',
+            absentInfo: 'Không',
+            absentReason: '',
+            absentEntries: [],
+        },
+        emulation: {
+            reviewMonth: String(reviewMonth),
+            reviewYear: String(reviewYear),
+            nextMonth: String(nextPeriod.month),
+            nextYear: String(nextPeriod.year),
+            advantages: defaults.advantages,
+            difficulties: defaults.difficulties,
+            directions: defaults.directions,
+            evaluationSummary: defaults.evaluationSummary,
+            consensusLine: defaults.consensusLine,
+        },
+    };
+}
+
+function mergeEmulationPayload(rawPayload, dateStr = '') {
+    const base = createEmptyEmulationPayload(dateStr);
+    const p = rawPayload && typeof rawPayload === 'object' ? rawPayload : {};
+    const mergedAdmin = { ...base.admin, ...(p.admin || {}) };
+    const rawEmu = p.emulation && typeof p.emulation === 'object' ? p.emulation : {};
+    const reviewMonth = String(rawEmu.reviewMonth || base.emulation.reviewMonth);
+    const reviewYear = String(rawEmu.reviewYear || base.emulation.reviewYear);
+    const computedNext = computeNextMonthYear(reviewMonth, reviewYear);
+    const nextMonth = String(rawEmu.nextMonth || computedNext.month);
+    const nextYear = String(rawEmu.nextYear || computedNext.year);
+
+    const defaults = getDefaultEmulationTexts(reviewMonth, reviewYear, mergedAdmin.attendedCount);
+    const mergedEmulation = {
+        reviewMonth,
+        reviewYear,
+        nextMonth,
+        nextYear,
+        advantages: rawEmu.advantages !== undefined ? String(rawEmu.advantages) : defaults.advantages,
+        difficulties: rawEmu.difficulties !== undefined ? String(rawEmu.difficulties) : defaults.difficulties,
+        directions: rawEmu.directions !== undefined ? String(rawEmu.directions) : defaults.directions,
+        evaluationSummary: rawEmu.evaluationSummary !== undefined ? String(rawEmu.evaluationSummary) : defaults.evaluationSummary,
+        consensusLine: rawEmu.consensusLine !== undefined ? String(rawEmu.consensusLine) : defaults.consensusLine,
+    };
+
+    const absentDiff = calcAbsentCountFromAttendance(mergedAdmin.attendedCount, mergedAdmin.totalCount);
+    mergedAdmin.absentCount = String(absentDiff);
+    if (mergedAdmin.absentNote === undefined) {
+        mergedAdmin.absentNote = '';
+    }
+
+    return {
+        docType: 'emulation',
+        admin: mergedAdmin,
+        emulation: mergedEmulation,
+    };
+}
+
 function mergeBriefingPayload(rawPayload, dateStr = '') {
+    if (rawPayload && rawPayload.docType === 'emulation') {
+        return mergeEmulationPayload(rawPayload, dateStr);
+    }
     const base = createEmptyBriefingPayload(dateStr);
     const p = rawPayload && typeof rawPayload === 'object' ? rawPayload : {};
     const sec = p.sections || {};
@@ -233,6 +365,7 @@ function mergeBriefingPayload(rawPayload, dateStr = '') {
     }
 
     return {
+        docType: 'briefing',
         admin: mergedAdmin,
         sections: {
             kho: {
@@ -365,8 +498,10 @@ function getFilteredBriefings() {
     const search = (document.getElementById('briefingSearchInput')?.value || '').trim().toLowerCase();
     const month = document.getElementById('briefingFilterMonth')?.value || '';
     const status = document.getElementById('briefingFilterStatus')?.value || '';
+    const docTypeFilter = document.getElementById('briefingFilterType')?.value || '';
 
     return (globalBriefings || []).filter(item => {
+        if (docTypeFilter && getBriefingDocType(item) !== docTypeFilter) return false;
         if (status && String(item.status) !== status) return false;
         if (month && !String(item.meetingDate || '').startsWith(month)) return false;
         if (search) {
@@ -462,11 +597,19 @@ function renderBriefings() {
                 </ul>
             </div>`;
 
+        const isEmu = getBriefingDocType(b) === 'emulation';
+        const typeBadge = isEmu
+            ? '<span class="briefing-type-badge is-emulation"><i class="bi bi-award-fill"></i>Bình xét thi đua</span>'
+            : '<span class="briefing-type-badge is-briefing"><i class="bi bi-journal-text"></i>Giao ban</span>';
+
         return `<tr class="fade-in cursor-pointer" style="animation-delay:${idx * 25}ms" onclick="openBriefingPreview(${jsBArg(b.id)})">
             <td class="fw-bold text-center" style="color:var(--text-light)">${idx + 1}</td>
             <td><span class="date-badge date-week">${escB(formatBriefingDateVN(b.meetingDate))}</span></td>
             <td>
-                <div class="fw-bold" style="font-size:0.86rem">${escB(b.title)}</div>
+                <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                    ${typeBadge}
+                    <span class="fw-bold" style="font-size:0.86rem">${escB(b.title)}</span>
+                </div>
                 <div class="text-muted" style="font-size:0.72rem">Mã: ${escB(b.id)}</div>
             </td>
             <td class="small">
@@ -491,7 +634,102 @@ function renderBriefings() {
     }).join('');
 }
 
+function buildEmulationDocumentHtml(briefing) {
+    const p = mergeEmulationPayload(briefing?.payload, briefing?.meetingDate);
+    const adm = p.admin;
+    const emu = p.emulation;
+
+    const toParagraphs = (rawText) => {
+        const lines = String(rawText || '')
+            .split(/\r?\n/)
+            .map(l => l.trim())
+            .filter(Boolean);
+        if (lines.length === 0) return '<p class="emu-p" style="color:#64748b"><i>Không có</i></p>';
+        return lines.map(line => `<p class="emu-p">${escB(line)}</p>`).join('');
+    };
+
+    const sigMeta = briefing?.adminSignature || null;
+    let sigVisualHtml = '<div style="height:82px"></div>';
+    if (sigMeta) {
+        const inlineImg = sigMeta.signatureDataUrl && /^data:image\/(png|jpeg|jpg);base64,/i.test(sigMeta.signatureDataUrl)
+            ? sigMeta.signatureDataUrl
+            : '';
+        const sigLink = typeof safeExternalUrl === 'function' ? safeExternalUrl(sigMeta.signatureFileUrl) : '';
+        const driveThumbUrl = sigMeta.signatureFileId
+            ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(sigMeta.signatureFileId)}&sz=w400`
+            : '';
+        if (inlineImg) {
+            sigVisualHtml = `<img class="sig-img" src="${escBAttr(inlineImg)}" alt="Chữ ký Trưởng khoa"/>`;
+        } else if (driveThumbUrl) {
+            sigVisualHtml = `<img class="sig-img" src="${escBAttr(driveThumbUrl)}" alt="Chữ ký Trưởng khoa" onerror="this.style.display='none'"/>`;
+            if (sigLink) {
+                sigVisualHtml += `<div style="font-size:8.5pt"><a href="${escBAttr(sigLink)}" target="_blank" rel="noopener noreferrer">Xem file chữ ký gốc</a></div>`;
+            }
+        } else if (sigLink) {
+            sigVisualHtml = `<div style="margin:12px 0;font-size:9.5pt;color:#059669"><b>[Đã ký điện tử]</b> <a href="${escBAttr(sigLink)}" target="_blank" rel="noopener noreferrer">Xem chữ ký</a></div>`;
+        }
+        sigVisualHtml += `<div style="font-size:8.5pt;color:#059669;margin-bottom:4px"><i>Đã ký lúc: ${escB(sigMeta.signedAtDisplay || formatBriefingDateVN(sigMeta.signedAt))}</i></div>`;
+    }
+
+    const absentNoteText = String(adm.absentNote || '').trim();
+    const attendanceSuffix = absentNoteText ? ` (${escB(absentNoteText)})` : '';
+    const secretaryClean = String(adm.secretaryName || briefing?.secretaryName || '').trim();
+    const chairClean = String(adm.chairName || briefing?.chairName || 'Nguyễn Thị Hương Giang').trim();
+
+    return `
+        <div class="emulation-doc-paper">
+            <div class="emu-national">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>
+            <div class="emu-motto"><span>Độc lập – Tự do – Hạnh phúc</span></div>
+
+            <div class="emu-title">
+                TRÍCH BIÊN BẢN HỌP KHOA DƯỢC BÌNH XÉT THI ĐUA<br>
+                THÁNG ${escB(emu.reviewMonth)} NĂM ${escB(emu.reviewYear)}
+            </div>
+
+            <div class="emu-heading">I. TỔ CHỨC:</div>
+            <div class="emu-org-line">- Thời gian: ${escB(adm.meetingTime || '11h30p')} ngày ${escB(formatBriefingDateVN(adm.meetingDate || briefing?.meetingDate))}</div>
+            <div class="emu-org-line">- Địa điểm: ${escB(adm.location || 'Khoa Dược - Vật Tư- TBYT')}</div>
+            <div class="emu-org-line">- Chủ trì: đ/c ${escB(chairClean)}</div>
+            <div class="emu-org-line">- Ghi chép: Đ/c ${escB(secretaryClean || '……………')}</div>
+            <div class="emu-org-line">- Tổng số: ${escB(adm.totalCount || '0')} đồng chí. Có mặt: ${escB(adm.attendedCount || '0')}/${escB(adm.totalCount || '0')}${attendanceSuffix}</div>
+
+            <div class="emu-heading">II. NỘI DUNG HỌP:</div>
+            <div class="emu-heading">1. TỔNG KẾT CÔNG TÁC DƯỢC THÁNG ${escB(emu.reviewMonth)} NĂM ${escB(emu.reviewYear)}</div>
+            <div class="emu-subheading">A. Những thuận lợi:</div>
+            ${toParagraphs(emu.advantages)}
+
+            <div class="emu-subheading">B. Về khó khăn:</div>
+            ${toParagraphs(emu.difficulties)}
+
+            <div class="emu-heading">2. PHƯƠNG HƯỚNG HOẠT ĐỘNG THÁNG ${escB(emu.nextMonth)} NĂM ${escB(emu.nextYear)}</div>
+            ${toParagraphs(emu.directions)}
+
+            <div class="emu-heading" style="margin-top:14px">III. ĐÁNH GIÁ VIÊN CHỨC TRONG KHOA THÁNG ${escB(emu.reviewMonth)} NĂM ${escB(emu.reviewYear)}</div>
+            ${toParagraphs(emu.evaluationSummary)}
+            ${emu.consensusLine ? `<p class="emu-p" style="margin-top:10px">${escB(emu.consensusLine)}</p>` : ''}
+
+            <table class="doc-noborder">
+                <tr>
+                    <td style="width:48%;text-align:center;vertical-align:top">
+                        <b>THƯ KÝ</b>
+                        <div style="height:82px"></div>
+                        <b>${escB(secretaryClean)}</b>
+                    </td>
+                    <td style="width:52%;text-align:center;vertical-align:top">
+                        <b>TRƯỞNG KHOA</b>
+                        ${sigVisualHtml}
+                        <b>${escB(sigMeta?.signedBy || chairClean)}</b>
+                    </td>
+                </tr>
+            </table>
+        </div>
+    `;
+}
+
 function buildBriefingDocumentHtml(briefing) {
+    if (getBriefingDocType(briefing) === 'emulation') {
+        return buildEmulationDocumentHtml(briefing);
+    }
     const p = mergeBriefingPayload(briefing?.payload, briefing?.meetingDate);
     const adm = p.admin;
     const sec = p.sections;
@@ -883,9 +1121,9 @@ function removeBriefingListRow(btn) {
     });
 }
 
-function openBriefingEditor(id = null) {
+function openBriefingEditor(id = null, requestedDocType = 'briefing') {
     if (typeof currentUser === 'undefined' || !currentUser || !currentUser.token) {
-        showToast('Vui lòng đăng nhập để soạn biên bản giao ban!', 'warning');
+        showToast('Vui lòng đăng nhập để soạn biên bản!', 'warning');
         if (typeof showLoginModal === 'function') showLoginModal();
         return;
     }
@@ -900,11 +1138,20 @@ function openBriefingEditor(id = null) {
         }
     }
 
-    const payload = mergeBriefingPayload(record?.payload, record?.meetingDate);
+    const docType = record ? getBriefingDocType(record) : (requestedDocType === 'emulation' ? 'emulation' : 'briefing');
+    const payload = docType === 'emulation'
+        ? mergeEmulationPayload(record?.payload, record?.meetingDate)
+        : mergeBriefingPayload(record?.payload, record?.meetingDate);
+
+    const defaultTitle = docType === 'emulation'
+        ? `Trích biên bản họp Khoa Dược bình xét thi đua tháng ${payload.emulation.reviewMonth} năm ${payload.emulation.reviewYear}`
+        : `Biên bản giao ban ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`;
+
     currentBriefingDraft = {
         id: record ? record.id : '',
+        docType,
         status: record ? record.status : 'Draft',
-        title: record ? record.title : `Biên bản giao ban ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`,
+        title: record ? record.title : defaultTitle,
         payload,
     };
 
@@ -915,24 +1162,53 @@ function openBriefingEditor(id = null) {
 function cloneBriefing(id) {
     const source = globalBriefings.find(b => String(b.id) === String(id));
     if (!source) return;
+    const docType = getBriefingDocType(source);
     const todayIso = typeof toDateInputValue === 'function' ? toDateInputValue(new Date()) : new Date().toISOString().slice(0, 10);
-    const clonedPayload = mergeBriefingPayload(source.payload, todayIso);
-    clonedPayload.admin.meetingDate = todayIso;
-    clonedPayload.admin.secretaryName = currentUser?.name || clonedPayload.admin.secretaryName;
 
-    currentBriefingDraft = {
-        id: '',
-        status: 'Draft',
-        title: `Biên bản giao ban ngày ${formatBriefingDateVN(todayIso)}`,
-        payload: clonedPayload,
-    };
+    if (docType === 'emulation') {
+        const clonedPayload = mergeEmulationPayload(source.payload, todayIso);
+        const nextReview = computeNextMonthYear(clonedPayload.emulation.reviewMonth, clonedPayload.emulation.reviewYear);
+        const nextPlan = computeNextMonthYear(nextReview.month, nextReview.year);
+        const oldM = clonedPayload.emulation.reviewMonth;
+        const oldY = clonedPayload.emulation.reviewYear;
+        clonedPayload.admin.meetingDate = todayIso;
+        clonedPayload.emulation.reviewMonth = String(nextReview.month);
+        clonedPayload.emulation.reviewYear = String(nextReview.year);
+        clonedPayload.emulation.nextMonth = String(nextPlan.month);
+        clonedPayload.emulation.nextYear = String(nextPlan.year);
+        clonedPayload.emulation.evaluationSummary = String(clonedPayload.emulation.evaluationSummary || '')
+            .replace(new RegExp(`tháng\\s+${oldM}\\s+năm\\s+${oldY}`, 'gi'), `tháng ${nextReview.month} năm ${nextReview.year}`);
+
+        currentBriefingDraft = {
+            id: '',
+            docType: 'emulation',
+            status: 'Draft',
+            title: `Trích biên bản họp Khoa Dược bình xét thi đua tháng ${nextReview.month} năm ${nextReview.year}`,
+            payload: clonedPayload,
+        };
+    } else {
+        const clonedPayload = mergeBriefingPayload(source.payload, todayIso);
+        clonedPayload.admin.meetingDate = todayIso;
+        clonedPayload.admin.secretaryName = currentUser?.name || clonedPayload.admin.secretaryName;
+
+        currentBriefingDraft = {
+            id: '',
+            docType: 'briefing',
+            status: 'Draft',
+            title: `Biên bản giao ban ngày ${formatBriefingDateVN(todayIso)}`,
+            payload: clonedPayload,
+        };
+    }
 
     renderBriefingEditorForm();
     showBriefingModal('briefingEditorModal');
-    showToast('Đã tạo bản nháp mới kế thừa thông tin nhân sự từ kỳ trước.', 'primary');
+    showToast('Đã tạo bản nháp mới kế thừa thông tin từ kỳ trước.', 'primary');
 }
 
 function renderBriefingEditorForm() {
+    if (currentBriefingDraft && getBriefingDocType(currentBriefingDraft) === 'emulation') {
+        return renderEmulationEditorForm();
+    }
     const body = document.getElementById('briefingEditorBody');
     const titleEl = document.getElementById('briefingEditorModalLabel');
     const signAndSaveBtn = document.getElementById('btnBriefingSaveAndSign');
@@ -940,7 +1216,7 @@ function renderBriefingEditorForm() {
 
     const isAdmin = typeof isAdminUser === 'function' && isAdminUser(currentUser);
     if (titleEl) {
-        titleEl.textContent = currentBriefingDraft.id ? `Chỉnh sửa Biên bản (${currentBriefingDraft.id})` : 'Lập Biên bản Họp Giao ban Mới';
+        titleEl.textContent = currentBriefingDraft.id ? `Chỉnh sửa Biên bản Giao ban (${currentBriefingDraft.id})` : 'Lập Biên bản Họp Giao ban Mới';
     }
     if (signAndSaveBtn) {
         signAndSaveBtn.style.display = isAdmin ? 'inline-flex' : 'none';
@@ -1497,9 +1773,10 @@ function handleBriefingTextareaKeydown(e) {
     scheduleBriefingAutosave();
 }
 
-function getBriefingAutosaveKey(draftId) {
+function getBriefingAutosaveKey(draftId, docTypeOverride) {
     const userKey = (typeof currentUser !== 'undefined' && currentUser?.username) ? currentUser.username : 'guest';
-    return `briefing_autosave_${userKey}_${draftId || 'new'}`;
+    const dt = docTypeOverride || (currentBriefingDraft ? getBriefingDocType(currentBriefingDraft) : 'briefing');
+    return `briefing_autosave_${userKey}_${dt}_${draftId || 'new'}`;
 }
 
 function getBriefingAutosaveDraft(draftId) {
@@ -1567,9 +1844,313 @@ function dismissBriefingAutosave() {
     document.getElementById('briefingRecoveryBanner')?.remove();
 }
 
+function renderEmulationEditorForm() {
+    const body = document.getElementById('briefingEditorBody');
+    const titleEl = document.getElementById('briefingEditorModalLabel');
+    const signAndSaveBtn = document.getElementById('btnBriefingSaveAndSign');
+    if (!body || !currentBriefingDraft) return;
+
+    const isAdmin = typeof isAdminUser === 'function' && isAdminUser(currentUser);
+    if (titleEl) {
+        titleEl.textContent = currentBriefingDraft.id
+            ? `Chỉnh sửa Biên bản Bình xét thi đua (${currentBriefingDraft.id})`
+            : 'Lập Trích Biên bản Bình xét Thi đua';
+    }
+    if (signAndSaveBtn) {
+        signAndSaveBtn.style.display = isAdmin ? 'inline-flex' : 'none';
+    }
+
+    const p = mergeEmulationPayload(currentBriefingDraft.payload, currentBriefingDraft.payload?.admin?.meetingDate);
+    currentBriefingDraft.payload = p;
+    const adm = p.admin;
+    const emu = p.emulation;
+    const absentDiff = calcAbsentCountFromAttendance(adm.attendedCount, adm.totalCount);
+
+    const savedDraftMeta = getBriefingAutosaveDraft(currentBriefingDraft.id);
+    const recoveryBannerHtml = (savedDraftMeta && getBriefingDocType(savedDraftMeta.payload) === 'emulation') ? `
+        <div class="briefing-recovery-banner mb-3" id="briefingRecoveryBanner">
+            <div class="d-flex align-items-center gap-2">
+                <i class="bi bi-clock-history text-warning fs-5"></i>
+                <div class="small">
+                    <b>Có bản nháp tự động lưu tạm</b> lúc ${escB(savedDraftMeta.savedAtDisplay || '')}. Bạn có muốn khôi phục không?
+                </div>
+            </div>
+            <div class="d-flex gap-2 flex-shrink-0">
+                <button type="button" class="btn btn-sm btn-warning fw-bold rounded-pill px-3" onclick="restoreBriefingAutosave()">Khôi phục</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="dismissBriefingAutosave()">Bỏ qua</button>
+            </div>
+        </div>
+    ` : '';
+
+    const monthOptions = (selected) => Array.from({ length: 12 }, (_, idx) => {
+        const m = String(idx + 1);
+        return `<option value="${m}" ${String(selected) === m ? 'selected' : ''}>Tháng ${m}</option>`;
+    }).join('');
+
+    body.innerHTML = `
+        <div class="briefing-editor-sticky-bar mb-3">
+            <div class="briefing-nav-pills">
+                <button type="button" class="briefing-nav-pill active" onclick="scrollBriefingSection('emuSec1', this)">I. Tổ chức</button>
+                <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('emuSec2A', this)">II.1. Tổng kết tháng</button>
+                <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('emuSec2B', this)">II.2. Phương hướng</button>
+                <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('emuSec3', this)">III. Đánh giá &amp; Kết thúc</button>
+                <button type="button" class="briefing-nav-pill" onclick="scrollBriefingSection('emuSecPreview', this)"><i class="bi bi-eye me-1"></i>Xem trước đúng mẫu A4</button>
+            </div>
+            <div class="briefing-editor-meta-bar">
+                <span class="briefing-editor-tip"><i class="bi bi-award-fill text-warning me-1"></i>Mẫu chuẩn <b>Trích biên bản họp Khoa Dược bình xét thi đua</b> · Mỗi dòng là 1 đoạn thụt đầu dòng trên bản in</span>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill py-0 px-2" style="font-size:0.72rem" onclick="resetEmulationDefaultTemplates()">
+                        <i class="bi bi-arrow-counterclockwise me-1"></i>Nạp câu chữ mẫu chuẩn
+                    </button>
+                    <span class="briefing-autosave-pill" id="briefingAutosaveStatus"><i class="bi bi-cloud-check me-1"></i>Tự lưu tạm đang bật</span>
+                </div>
+            </div>
+        </div>
+        ${recoveryBannerHtml}
+
+        <div class="mb-3">
+            <label class="form-label-custom">Tiêu đề biên bản (hiển thị trong danh sách &amp; tên file)</label>
+            <input type="text" class="form-control form-control-custom" id="briefingTitleInput" value="${escBAttr(currentBriefingDraft.title)}" required>
+        </div>
+
+        <!-- PHẦN I: TỔ CHỨC & KỲ BÌNH XÉT -->
+        <div class="briefing-part-card" id="emuSec1">
+            <div class="briefing-part-header">
+                <h6 class="briefing-part-title">I. Tổ chức &amp; Kỳ bình xét thi đua</h6>
+                <span class="briefing-timing-badge">Đúng mẫu Trích biên bản bình xét</span>
+            </div>
+            <div class="p-3">
+                <div class="row g-3">
+                    <div class="col-md-3 col-6">
+                        <label class="form-label-custom">Tháng bình xét <span class="text-danger">*</span></label>
+                        <select class="form-select form-select-sm form-select-custom" id="emuReviewMonthInput" data-brief="emulation.reviewMonth" onchange="syncEmulationPeriod()">
+                            ${monthOptions(emu.reviewMonth)}
+                        </select>
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label-custom">Năm bình xét <span class="text-danger">*</span></label>
+                        <input type="number" min="2020" max="2040" class="form-control form-control-sm form-control-custom" id="emuReviewYearInput" data-brief="emulation.reviewYear" value="${escBAttr(emu.reviewYear)}" oninput="syncEmulationPeriod()">
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label-custom">Thời gian họp</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.meetingTime" value="${escBAttr(adm.meetingTime)}" placeholder="VD: 11h30p" oninput="refreshEmulationLivePreview()">
+                    </div>
+                    <div class="col-md-3 col-6">
+                        <label class="form-label-custom">Ngày họp</label>
+                        <input type="date" class="form-control form-control-sm form-control-custom" data-brief="admin.meetingDate" id="briefMeetingDateInput" value="${escBAttr(adm.meetingDate)}" onchange="refreshEmulationLivePreview()">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label-custom">Địa điểm</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.location" value="${escBAttr(adm.location)}" oninput="refreshEmulationLivePreview()">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label-custom">Chủ trì (Trưởng khoa)</label>
+                        <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.chairName" value="${escBAttr(adm.chairName)}" oninput="refreshEmulationLivePreview()">
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label-custom">Ghi chép / Thư ký</label>
+                        <select class="form-select form-select-sm form-select-custom" data-brief="admin.secretaryName" onchange="refreshEmulationLivePreview()">
+                            ${renderStaffSelectOptions(adm.secretaryName)}
+                        </select>
+                    </div>
+                    <div class="col-md-2 col-6">
+                        <label class="form-label-custom">Tổng số (đ/c)</label>
+                        <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="emuTotalCountInput" data-brief="admin.totalCount" value="${escBAttr(adm.totalCount)}" oninput="syncEmulationAttendance()">
+                    </div>
+                    <div class="col-md-2 col-6">
+                        <label class="form-label-custom">Có mặt (đ/c)</label>
+                        <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="emuAttendedCountInput" data-brief="admin.attendedCount" value="${escBAttr(adm.attendedCount)}" oninput="syncEmulationAttendance()">
+                    </div>
+                    <div class="col-md-8">
+                        <div class="d-flex justify-content-between align-items-center mb-1">
+                            <label class="form-label-custom mb-0">Ghi chú vắng (hiện trong ngoặc sau Có mặt)</label>
+                            <span class="badge rounded-pill ${absentDiff > 0 ? 'text-bg-warning' : 'text-bg-success'}" id="emuAbsentDiffBadge">${absentDiff > 0 ? `Vắng ${absentDiff} đ/c` : 'Đủ quân số'}</span>
+                        </div>
+                        <input type="text" class="form-control form-control-sm form-control-custom" id="emuAbsentNoteInput" data-brief="admin.absentNote" value="${escBAttr(adm.absentNote)}" placeholder="VD: 01 đ/c nghỉ thai sản (để trống nếu đủ quân số)" oninput="refreshEmulationLivePreview()">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- PHẦN II.1: TỔNG KẾT CÔNG TÁC DƯỢC -->
+        <div class="briefing-part-card" id="emuSec2A">
+            <div class="briefing-part-header">
+                <h6 class="briefing-part-title" id="emuSec2ATitle">II.1. Tổng kết công tác dược tháng ${escB(emu.reviewMonth)} năm ${escB(emu.reviewYear)}</h6>
+                <span class="briefing-timing-badge">Enter để xuống đoạn mới</span>
+            </div>
+            <div class="p-3 row g-3">
+                <div class="col-12">
+                    <label class="form-label-custom">A. Những thuận lợi (mỗi dòng sẽ xuất thành 1 đoạn thụt đầu dòng chuẩn hành chính)</label>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="5" id="emuAdvantagesInput" data-brief="emulation.advantages" placeholder="Nhập các thuận lợi trong tháng...">${escB(emu.advantages)}</textarea>
+                </div>
+                <div class="col-12">
+                    <label class="form-label-custom">B. Về khó khăn</label>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="2" id="emuDifficultiesInput" data-brief="emulation.difficulties" placeholder="Nhập các khó khăn, tồn tại trong tháng...">${escB(emu.difficulties)}</textarea>
+                </div>
+            </div>
+        </div>
+
+        <!-- PHẦN II.2: PHƯƠNG HƯỚNG HOẠT ĐỘNG THÁNG TIẾP THEO -->
+        <div class="briefing-part-card" id="emuSec2B">
+            <div class="briefing-part-header">
+                <h6 class="briefing-part-title" id="emuSec2BTitle">II.2. Phương hướng hoạt động tháng ${escB(emu.nextMonth)} năm ${escB(emu.nextYear)}</h6>
+                <div class="d-flex align-items-center gap-2">
+                    <select class="form-select form-select-sm form-select-custom" style="width:110px" id="emuNextMonthInput" data-brief="emulation.nextMonth" onchange="syncEmulationNextPeriodLabel()">
+                        ${monthOptions(emu.nextMonth)}
+                    </select>
+                    <input type="number" min="2020" max="2040" class="form-control form-control-sm form-control-custom" style="width:86px" id="emuNextYearInput" data-brief="emulation.nextYear" value="${escBAttr(emu.nextYear)}" oninput="syncEmulationNextPeriodLabel()">
+                </div>
+            </div>
+            <div class="p-3">
+                <label class="form-label-custom">Nội dung phương hướng hoạt động (mỗi dòng là 1 đoạn thụt đầu dòng)</label>
+                <textarea class="form-control form-control-custom briefing-autogrow" rows="5" id="emuDirectionsInput" data-brief="emulation.directions" placeholder="Nhập phương hướng hoạt động tháng tới...">${escB(emu.directions)}</textarea>
+            </div>
+        </div>
+
+        <!-- PHẦN III: ĐÁNH GIÁ VIÊN CHỨC TRONG KHOA -->
+        <div class="briefing-part-card" id="emuSec3">
+            <div class="briefing-part-header">
+                <h6 class="briefing-part-title" id="emuSec3Title">III. Đánh giá viên chức trong khoa tháng ${escB(emu.reviewMonth)} năm ${escB(emu.reviewYear)}</h6>
+                <span class="briefing-timing-badge">Đánh giá &amp; Thông qua</span>
+            </div>
+            <div class="p-3 row g-3">
+                <div class="col-12">
+                    <label class="form-label-custom">Nội dung tự kiểm điểm và nhận xét của Trưởng khoa</label>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="4" id="emuEvaluationInput" data-brief="emulation.evaluationSummary" placeholder="Nhập nội dung đánh giá viên chức trong khoa...">${escB(emu.evaluationSummary)}</textarea>
+                </div>
+                <div class="col-12">
+                    <label class="form-label-custom">Câu kết thông qua &amp; tỷ lệ nhất trí toàn khoa</label>
+                    <textarea class="form-control form-control-custom briefing-autogrow" rows="1" id="emuConsensusInput" data-brief="emulation.consensusLine" placeholder="VD: Cuộc họp thông qua và kết thúc nhất trí toàn khoa 14/14 =100%.">${escB(emu.consensusLine)}</textarea>
+                </div>
+            </div>
+        </div>
+
+        <!-- LIVE A4 PREVIEW -->
+        <div class="briefing-part-card mb-0" id="emuSecPreview">
+            <div class="briefing-part-header">
+                <h6 class="briefing-part-title"><i class="bi bi-file-earmark-text me-1 text-primary"></i>Xem trước đúng mẫu bản in A4 / Word</h6>
+                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-3" onclick="refreshEmulationLivePreview()">
+                    <i class="bi bi-arrow-clockwise me-1"></i>Cập nhật xem trước
+                </button>
+            </div>
+            <div class="p-3" style="background:var(--bg-body)">
+                <div id="emuLiveDocPreview" class="briefing-doc-paper"></div>
+            </div>
+        </div>
+    `;
+
+    initBriefingEditorUX();
+    refreshEmulationLivePreview();
+}
+
+function syncEmulationNextPeriodLabel() {
+    const nm = document.getElementById('emuNextMonthInput')?.value || '';
+    const ny = document.getElementById('emuNextYearInput')?.value || '';
+    const hdr = document.getElementById('emuSec2BTitle');
+    if (hdr) hdr.textContent = `II.2. Phương hướng hoạt động tháng ${nm} năm ${ny}`;
+    refreshEmulationLivePreview();
+}
+
+function syncEmulationPeriod() {
+    const m = document.getElementById('emuReviewMonthInput')?.value || '1';
+    const y = document.getElementById('emuReviewYearInput')?.value || String(new Date().getFullYear());
+    const nextP = computeNextMonthYear(m, y);
+
+    const nmEl = document.getElementById('emuNextMonthInput');
+    const nyEl = document.getElementById('emuNextYearInput');
+    if (nmEl) nmEl.value = String(nextP.month);
+    if (nyEl) nyEl.value = String(nextP.year);
+
+    const h2a = document.getElementById('emuSec2ATitle');
+    const h2b = document.getElementById('emuSec2BTitle');
+    const h3 = document.getElementById('emuSec3Title');
+    if (h2a) h2a.textContent = `II.1. Tổng kết công tác dược tháng ${m} năm ${y}`;
+    if (h2b) h2b.textContent = `II.2. Phương hướng hoạt động tháng ${nextP.month} năm ${nextP.year}`;
+    if (h3) h3.textContent = `III. Đánh giá viên chức trong khoa tháng ${m} năm ${y}`;
+
+    const titleEl = document.getElementById('briefingTitleInput');
+    if (titleEl && (!titleEl.value || titleEl.value.startsWith('Trích biên bản họp Khoa Dược bình xét thi đua'))) {
+        titleEl.value = `Trích biên bản họp Khoa Dược bình xét thi đua tháng ${m} năm ${y}`;
+    }
+
+    const evalEl = document.getElementById('emuEvaluationInput');
+    if (evalEl && /tháng\s+\d{1,2}\s+năm\s+\d{4}/i.test(evalEl.value)) {
+        evalEl.value = evalEl.value.replace(/tháng\s+\d{1,2}\s+năm\s+\d{4}/i, `tháng ${m} năm ${y}`);
+        autoResizeBriefingTextarea(evalEl);
+    }
+
+    refreshEmulationLivePreview();
+    scheduleBriefingAutosave();
+}
+
+function syncEmulationAttendance() {
+    const tot = document.getElementById('emuTotalCountInput')?.value || '0';
+    const att = document.getElementById('emuAttendedCountInput')?.value || '0';
+    const diff = calcAbsentCountFromAttendance(att, tot);
+
+    const badge = document.getElementById('emuAbsentDiffBadge');
+    if (badge) {
+        badge.className = `badge rounded-pill ${diff > 0 ? 'text-bg-warning' : 'text-bg-success'}`;
+        badge.textContent = diff > 0 ? `Vắng ${diff} đ/c` : 'Đủ quân số';
+    }
+
+    const consEl = document.getElementById('emuConsensusInput');
+    if (consEl && /\d+\s*\/\s*\d+\s*=\s*100%/.test(consEl.value)) {
+        consEl.value = consEl.value.replace(/\d+\s*\/\s*\d+\s*=\s*100%/, `${att}/${att} =100%`);
+        autoResizeBriefingTextarea(consEl);
+    }
+
+    refreshEmulationLivePreview();
+    scheduleBriefingAutosave();
+}
+
+function resetEmulationDefaultTemplates() {
+    const m = document.getElementById('emuReviewMonthInput')?.value || '10';
+    const y = document.getElementById('emuReviewYearInput')?.value || String(new Date().getFullYear());
+    const att = document.getElementById('emuAttendedCountInput')?.value || '14';
+    const defaults = getDefaultEmulationTexts(m, y, att);
+    const map = {
+        emuAdvantagesInput: defaults.advantages,
+        emuDifficultiesInput: defaults.difficulties,
+        emuDirectionsInput: defaults.directions,
+        emuEvaluationInput: defaults.evaluationSummary,
+        emuConsensusInput: defaults.consensusLine,
+    };
+    Object.keys(map).forEach(id => {
+        const el = document.getElementById(id);
+        if (el) {
+            el.value = map[id];
+            autoResizeBriefingTextarea(el);
+        }
+    });
+    refreshEmulationLivePreview();
+    scheduleBriefingAutosave();
+    showToast(`Đã nạp câu chữ mẫu chuẩn cho tháng ${m}/${y}.`, 'success');
+}
+
+function refreshEmulationLivePreview() {
+    const previewEl = document.getElementById('emuLiveDocPreview');
+    if (!previewEl || !currentBriefingDraft || getBriefingDocType(currentBriefingDraft) !== 'emulation') return;
+    const payload = collectBriefingPayloadFromForm();
+    const title = (document.getElementById('briefingTitleInput')?.value || '').trim() || currentBriefingDraft.title;
+    previewEl.innerHTML = buildEmulationDocumentHtml({
+        id: currentBriefingDraft.id || 'NHÁP',
+        title,
+        meetingDate: payload.admin.meetingDate,
+        chairName: payload.admin.chairName,
+        secretaryName: payload.admin.secretaryName,
+        status: currentBriefingDraft.status || 'Draft',
+        payload,
+    });
+}
+
 function updateBriefingCompletionStatus() {
     const body = document.getElementById('briefingEditorBody');
     if (!body) return;
+    if (currentBriefingDraft && getBriefingDocType(currentBriefingDraft) === 'emulation') {
+        refreshEmulationLivePreview();
+        return;
+    }
     const payload = collectBriefingPayloadFromForm();
     const sec = payload.sections || {};
 
@@ -1818,7 +2399,8 @@ async function prefillComplianceIntoBriefing() {
 }
 
 function collectBriefingPayloadFromForm() {
-    const payload = createEmptyBriefingPayload();
+    const isEmulation = currentBriefingDraft && getBriefingDocType(currentBriefingDraft) === 'emulation';
+    const payload = isEmulation ? createEmptyEmulationPayload() : createEmptyBriefingPayload();
     const container = document.getElementById('briefingEditorBody');
     if (!container) return payload;
 
@@ -1835,6 +2417,15 @@ function collectBriefingPayloadFromForm() {
     container.querySelectorAll('[data-brief]').forEach(el => {
         setNested(el.dataset.brief, el.value ?? '');
     });
+
+    if (isEmulation) {
+        payload.docType = 'emulation';
+        const diff = calcAbsentCountFromAttendance(payload.admin.attendedCount, payload.admin.totalCount);
+        payload.admin.absentCount = String(diff);
+        payload.admin.absentInfo = payload.admin.absentNote ? payload.admin.absentNote : (diff > 0 ? `${diff} đ/c` : 'Không');
+        payload.admin.absentReason = payload.admin.absentNote || '';
+        return payload;
+    }
 
     const listsMap = {};
     container.querySelectorAll('[data-brief-list]').forEach(el => {
@@ -1863,8 +2454,11 @@ async function saveBriefingForm(targetStatus = 'Draft', openSignAfter = false) {
     }
 
     const payload = collectBriefingPayloadFromForm();
+    const isEmu = getBriefingDocType(payload) === 'emulation';
     const title = (document.getElementById('briefingTitleInput')?.value || '').trim()
-        || `Biên bản giao ban ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`;
+        || (isEmu
+            ? `Trích biên bản họp Khoa Dược bình xét thi đua tháng ${payload.emulation.reviewMonth} năm ${payload.emulation.reviewYear}`
+            : `Biên bản giao ban ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`);
 
     const btn = openSignAfter
         ? document.getElementById('btnBriefingSaveAndSign')
@@ -3177,6 +3771,32 @@ async function deleteBriefing(id) {
 
 /* ── Export Helpers for Briefings ── */
 function briefingToExportTables(briefing) {
+    if (getBriefingDocType(briefing) === 'emulation') {
+        const p = mergeEmulationPayload(briefing?.payload, briefing?.meetingDate);
+        const adm = p.admin;
+        const emu = p.emulation;
+        const adminRows = [
+            { 'Mục': 'Loại biên bản', 'Giá trị': 'Trích biên bản bình xét thi đua' },
+            { 'Mục': 'Mã biên bản', 'Giá trị': briefing.id || '' },
+            { 'Mục': 'Kỳ bình xét', 'Giá trị': `Tháng ${emu.reviewMonth} năm ${emu.reviewYear}` },
+            { 'Mục': 'Thời gian họp', 'Giá trị': `${adm.meetingTime || '11h30p'} ngày ${formatBriefingDateVN(adm.meetingDate || briefing.meetingDate)}` },
+            { 'Mục': 'Địa điểm', 'Giá trị': adm.location || '' },
+            { 'Mục': 'Chủ trì', 'Giá trị': adm.chairName || '' },
+            { 'Mục': 'Ghi chép / Thư ký', 'Giá trị': adm.secretaryName || '' },
+            { 'Mục': 'Quân số', 'Giá trị': `Tổng số: ${adm.totalCount} đ/c. Có mặt: ${adm.attendedCount}/${adm.totalCount}${adm.absentNote ? ' (' + adm.absentNote + ')' : ''}` },
+            { 'Mục': 'Link Google Drive', 'Giá trị': briefing.driveFileUrl || 'Chưa lưu Drive' },
+        ];
+        const routineRows = [
+            { 'TT': 'II.1.A', 'Bộ phận': `Thuận lợi tháng ${emu.reviewMonth}/${emu.reviewYear}`, 'Người báo cáo': adm.secretaryName, 'Nội dung báo cáo': emu.advantages, 'Vấn đề tồn tại / Lý do': '', 'Giải pháp / Chỉ đạo của Chủ trì': '' },
+            { 'TT': 'II.1.B', 'Bộ phận': `Khó khăn tháng ${emu.reviewMonth}/${emu.reviewYear}`, 'Người báo cáo': adm.secretaryName, 'Nội dung báo cáo': emu.difficulties, 'Vấn đề tồn tại / Lý do': '', 'Giải pháp / Chỉ đạo của Chủ trì': '' },
+            { 'TT': 'II.2', 'Bộ phận': `Phương hướng tháng ${emu.nextMonth}/${emu.nextYear}`, 'Người báo cáo': adm.chairName, 'Nội dung báo cáo': emu.directions, 'Vấn đề tồn tại / Lý do': '', 'Giải pháp / Chỉ đạo của Chủ trì': '' },
+        ];
+        const closingRows = [
+            { 'Mục': `III. Đánh giá viên chức tháng ${emu.reviewMonth}/${emu.reviewYear}`, 'Nội dung': emu.evaluationSummary },
+            { 'Mục': 'Thông qua & tỷ lệ nhất trí', 'Nội dung': emu.consensusLine },
+        ];
+        return { adminRows, routineRows, closingRows };
+    }
     const p = mergeBriefingPayload(briefing?.payload, briefing?.meetingDate);
     const adm = p.admin;
     const s = p.sections;
@@ -3269,8 +3889,14 @@ function exportBriefingSingle(id, format) {
     const briefing = globalBriefings.find(b => String(b.id) === String(id));
     if (!briefing) return showToast('Không tìm thấy biên bản để xuất!', 'warning');
 
+    const isEmu = getBriefingDocType(briefing) === 'emulation';
     const dateSlug = String(briefing.meetingDate || 'giao-ban').slice(0, 10);
-    const baseName = `BienBanGiaoBan_${dateSlug}_${briefing.id}`;
+    const emuM = briefing?.payload?.emulation?.reviewMonth || '';
+    const emuY = briefing?.payload?.emulation?.reviewYear || '';
+    const baseName = isEmu
+        ? `BienBanBinhXetThiDua_T${emuM || '00'}_${emuY || dateSlug.slice(0, 4)}_${briefing.id}`
+        : `BienBanGiaoBan_${dateSlug}_${briefing.id}`;
+    const defaultTitle = isEmu ? 'Trích biên bản họp Khoa Dược bình xét thi đua' : 'Biên bản giao ban';
 
     if (format === 'json') {
         return exportJsonFile(`${baseName}.json`, briefing);
@@ -3278,13 +3904,13 @@ function exportBriefingSingle(id, format) {
 
     const docHtml = buildBriefingDocumentHtml(briefing);
     if (format === 'doc') {
-        return exportWordHtmlFile(`${baseName}.doc`, briefing.title || 'Biên bản giao ban', docHtml);
+        return exportWordHtmlFile(`${baseName}.doc`, briefing.title || defaultTitle, docHtml);
     }
     if (format === 'html') {
-        return exportStandaloneHtmlFile(`${baseName}.html`, briefing.title || 'Biên bản giao ban', docHtml);
+        return exportStandaloneHtmlFile(`${baseName}.html`, briefing.title || defaultTitle, docHtml);
     }
     if (format === 'pdf') {
-        return openPrintPdfView(briefing.title || 'Biên bản giao ban', docHtml);
+        return openPrintPdfView(briefing.title || defaultTitle, docHtml);
     }
 
     const { adminRows, routineRows, closingRows } = briefingToExportTables(briefing);

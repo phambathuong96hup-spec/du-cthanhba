@@ -21,7 +21,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 
     <!-- App Styles -->
-    <link rel="stylesheet" href="css/styles.css?v=20261214-brief2">
+    <link rel="stylesheet" href="css/styles.css?v=20261221-emu1">
 </head>
 <body>
 
@@ -57,7 +57,7 @@
             </li>
             <li>
                 <a href="#" class="nav-link-custom" onclick="switchTab('pills-briefing', this); loadBriefings();">
-                    <i class="bi bi-journal-text"></i> <span>Biên bản giao ban</span>
+                    <i class="bi bi-journal-text"></i> <span>Biên bản họp &amp; Thi đua</span>
                 </a>
             </li>
             <li>
@@ -601,13 +601,13 @@
                 </div>
             </div>
 
-            <!-- ═══ TAB: BRIEFING MINUTES (BIÊN BẢN GIAO BAN) ═══ -->
+            <!-- ═══ TAB: BRIEFING MINUTES (BIÊN BẢN GIAO BAN & BÌNH XÉT THI ĐUA) ═══ -->
             <div id="pills-briefing" class="tab-pane-custom d-none fade-in">
                 <div class="ocean-section-head">
                     <div>
                         <div class="ocean-eyebrow"><i class="bi bi-journal-text"></i> Ký số &amp; Lưu trữ Google Drive</div>
-                        <h2 class="ocean-section-title">Biên bản họp giao ban nội bộ</h2>
-                        <p class="ocean-section-sub">Soạn biên bản theo biểu mẫu chuẩn, Admin ký duyệt 1 chạm và lưu PDF tự động lên Google Drive.</p>
+                        <h2 class="ocean-section-title">Biên bản họp giao ban &amp; Bình xét thi đua</h2>
+                        <p class="ocean-section-sub">Soạn biên bản giao ban hoặc trích biên bản bình xét thi đua đúng mẫu chuẩn, Admin ký duyệt 1 chạm và xuất Word/PDF/Drive.</p>
                     </div>
                 </div>
                 <div id="briefingAuthGate" class="card-modern p-5 text-center">
@@ -671,12 +671,23 @@
                                         <li><button class="dropdown-item" type="button" onclick="exportBriefingsList('json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
                                     </ul>
                                 </div>
-                                <button type="button" class="btn-create-task" onclick="openBriefingEditor()">
-                                    <i class="bi bi-plus-lg"></i> Lập biên bản mới
+                                <button type="button" class="btn-create-task" onclick="openBriefingEditor(null, 'briefing')">
+                                    <i class="bi bi-plus-lg"></i> Lập biên bản giao ban
+                                </button>
+                                <button type="button" class="btn-create-emulation" onclick="openBriefingEditor(null, 'emulation')">
+                                    <i class="bi bi-award-fill"></i> Lập biên bản bình xét thi đua
                                 </button>
                             </div>
                         </div>
                         <div class="row g-2">
+                            <div class="col-md-3 col-6">
+                                <label class="form-label-custom">Loại biên bản</label>
+                                <select class="form-select form-select-sm form-select-custom" id="briefingFilterType" onchange="renderBriefings()">
+                                    <option value="">Tất cả loại</option>
+                                    <option value="briefing">Biên bản giao ban</option>
+                                    <option value="emulation">Bình xét thi đua</option>
+                                </select>
+                            </div>
                             <div class="col-md-3 col-6">
                                 <label class="form-label-custom">Tháng họp</label>
                                 <input type="month" class="form-control form-control-sm form-control-custom" id="briefingFilterMonth" onchange="renderBriefings()">
@@ -696,7 +707,7 @@
                     <!-- Table -->
                     <div class="card-modern">
                         <div class="card-header-modern">
-                            <span><i class="bi bi-journal-check me-1"></i>Danh sách Biên bản Giao ban</span>
+                            <span><i class="bi bi-journal-check me-1"></i>Danh sách Biên bản (Giao ban &amp; Bình xét thi đua)</span>
                             <button type="button" class="btn btn-sm btn-outline-secondary btn-rounded" onclick="loadBriefings()">
                                 <i class="bi bi-arrow-clockwise me-1"></i>Làm mới
                             </button>
@@ -1598,20 +1609,20 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
 
 <!-- App Modules (order matters) -->
-<script src="js/config.js?v=20261214-brief2"></script>
-<script src="js/utils.js?v=20261214-brief2"></script>
-<script src="js/auth.js?v=20261214-brief2"></script>
-<script src="js/notifications.js?v=20261214-brief2"></script>
-<script src="js/tasks.js?v=20261214-brief2"></script>
-<script src="js/compliance.js?v=20261214-brief2"></script>
-<script src="js/exporters.js?v=20261214-brief2"></script>
-<script src="js/briefing.js?v=20261214-brief2"></script>
-<script src="js/staff.js?v=20261214-brief2"></script>
-<script src="js/chat.js?v=20261214-brief2"></script>
-<script src="js/kanban.js?v=20261214-brief2"></script>
-<script src="js/task-actions.js?v=20261214-brief2"></script>
-<script src="js/dashboard.js?v=20261214-brief2"></script>
-<script src="js/app.js?v=20261214-brief2"></script>
+<script src="js/config.js?v=20261221-emu1"></script>
+<script src="js/utils.js?v=20261221-emu1"></script>
+<script src="js/auth.js?v=20261221-emu1"></script>
+<script src="js/notifications.js?v=20261221-emu1"></script>
+<script src="js/tasks.js?v=20261221-emu1"></script>
+<script src="js/compliance.js?v=20261221-emu1"></script>
+<script src="js/exporters.js?v=20261221-emu1"></script>
+<script src="js/briefing.js?v=20261221-emu1"></script>
+<script src="js/staff.js?v=20261221-emu1"></script>
+<script src="js/chat.js?v=20261221-emu1"></script>
+<script src="js/kanban.js?v=20261221-emu1"></script>
+<script src="js/task-actions.js?v=20261221-emu1"></script>
+<script src="js/dashboard.js?v=20261221-emu1"></script>
+<script src="js/app.js?v=20261221-emu1"></script>
 
 </body>
 </html>

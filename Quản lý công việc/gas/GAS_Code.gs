@@ -767,7 +767,11 @@ function signBriefing_(ss, postData, adminSigner) {
 
   var pdfHtml = buildBriefingPdfHtml_(briefingObj, sigDataUrl, sigMeta);
   var safeDateSlug = String(briefingObj.meetingDate || Utilities.formatDate(now, "GMT+7", "yyyy-MM-dd")).replace(/[^0-9-]/g, '');
-  var pdfFileName = "BienBanGiaoBan_" + safeDateSlug + "_" + id + ".pdf";
+  var isEmulationDoc = briefingObj.payload && briefingObj.payload.docType === 'emulation';
+  var emuInfo = (briefingObj.payload && briefingObj.payload.emulation) || {};
+  var pdfFileName = isEmulationDoc
+    ? ("BienBanBinhXetThiDua_T" + String(emuInfo.reviewMonth || '').replace(/[^0-9]/g, '') + "_" + String(emuInfo.reviewYear || '').replace(/[^0-9]/g, '') + "_" + id + ".pdf")
+    : ("BienBanGiaoBan_" + safeDateSlug + "_" + id + ".pdf");
   var htmlBlob = Utilities.newBlob(pdfHtml, 'text/html', pdfFileName.replace(/\.pdf$/, '.html'));
   var pdfFile;
   try {
@@ -831,8 +835,74 @@ function fmtLines_(arr) {
   return out.length ? out.join('<br>') : '<i>Không có</i>';
 }
 
+function buildEmulationPdfHtml_(briefing, sigDataUrl, sigMeta) {
+  var p = briefing.payload || {};
+  var adm = p.admin || {};
+  var emu = p.emulation || {};
+
+  function toParas(txt) {
+    var lines = String(txt || '').split(/\r?\n/);
+    var out = [];
+    for (var i = 0; i < lines.length; i++) {
+      var s = lines[i].trim();
+      if (s) out.push('<p class="emu-p">' + escapeHtml_(s) + '</p>');
+    }
+    return out.length ? out.join('') : '<p class="emu-p"><i>Không có</i></p>';
+  }
+
+  var absentNote = String(adm.absentNote || '').trim();
+  var absentSuffix = absentNote ? (' (' + escapeHtml_(absentNote) + ')') : '';
+  var secName = escapeHtml_(adm.secretaryName || briefing.secretaryName || '');
+  var chairName = escapeHtml_(adm.chairName || briefing.chairName || 'Nguyễn Thị Hương Giang');
+  var signerDisplay = escapeHtml_((sigMeta && sigMeta.signedBy) || adm.chairName || briefing.chairName || 'Nguyễn Thị Hương Giang');
+  var sigBlock = sigDataUrl
+    ? ('<div style="text-align:center;margin:4px 0"><img class="sig-img" src="' + sigDataUrl + '" alt="Chữ ký Trưởng khoa" style="height:105px;max-width:300px;width:auto;"/></div>' +
+       '<div style="font-size:8.5pt;color:#059669;margin-bottom:4px"><i>Đã ký lúc: ' + escapeHtml_((sigMeta && sigMeta.signedAtDisplay) || '') + '</i></div>')
+    : '<div style="height:82px"></div>';
+
+  return '<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><style>' +
+    '@page{size:A4;margin:20mm 18mm 20mm 25mm}' +
+    'body{font-family:"Times New Roman","DejaVu Serif",serif;font-size:13pt;line-height:1.48;color:#000}' +
+    '.emu-national{text-align:center;font-weight:bold;font-size:13pt;line-height:1.35}' +
+    '.emu-motto{text-align:center;font-weight:bold;font-size:13.5pt;margin-bottom:18px}' +
+    '.emu-motto span{display:inline-block;border-bottom:1px solid #000;padding-bottom:3px}' +
+    '.emu-title{text-align:center;font-weight:bold;font-size:14pt;line-height:1.45;margin:12px 0 14px}' +
+    '.emu-heading{font-weight:bold;margin:10px 0 4px}' +
+    '.emu-subheading{font-weight:bold;margin:6px 0 4px}' +
+    '.emu-org-line{margin:3px 0 3px 32px;text-align:justify}' +
+    '.emu-p{text-indent:1.1cm;text-align:justify;margin:5px 0}' +
+    'table.noborder{width:100%;border-collapse:collapse;margin-top:18px}' +
+    'table.noborder td{border:none;padding:4px 8px;vertical-align:top;text-align:center;font-size:13pt}' +
+    '.sig-img{height:105px;max-width:300px;width:auto;display:block;margin:4px auto}' +
+    '</style></head><body>' +
+    '<div class="emu-national">CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</div>' +
+    '<div class="emu-motto"><span>Độc lập – Tự do – Hạnh phúc</span></div>' +
+    '<div class="emu-title">TRÍCH BIÊN BẢN HỌP KHOA DƯỢC BÌNH XÉT THI ĐUA<br>THÁNG ' + escapeHtml_(emu.reviewMonth || '') + ' NĂM ' + escapeHtml_(emu.reviewYear || '') + '</div>' +
+    '<div class="emu-heading">I. TỔ CHỨC:</div>' +
+    '<div class="emu-org-line">- Thời gian: ' + escapeHtml_(adm.meetingTime || '11h30p') + ' ngày ' + escapeHtml_(fmtDateVN_(adm.meetingDate || briefing.meetingDate)) + '</div>' +
+    '<div class="emu-org-line">- Địa điểm: ' + escapeHtml_(adm.location || 'Khoa Dược - Vật Tư- TBYT') + '</div>' +
+    '<div class="emu-org-line">- Chủ trì: đ/c ' + chairName + '</div>' +
+    '<div class="emu-org-line">- Ghi chép: Đ/c ' + (secName || '……………') + '</div>' +
+    '<div class="emu-org-line">- Tổng số: ' + escapeHtml_(adm.totalCount || '0') + ' đồng chí. Có mặt: ' + escapeHtml_(adm.attendedCount || '0') + '/' + escapeHtml_(adm.totalCount || '0') + absentSuffix + '</div>' +
+    '<div class="emu-heading">II. NỘI DUNG HỌP:</div>' +
+    '<div class="emu-heading">1. TỔNG KẾT CÔNG TÁC DƯỢC THÁNG ' + escapeHtml_(emu.reviewMonth || '') + ' NĂM ' + escapeHtml_(emu.reviewYear || '') + '</div>' +
+    '<div class="emu-subheading">A. Những thuận lợi:</div>' + toParas(emu.advantages) +
+    '<div class="emu-subheading">B. Về khó khăn:</div>' + toParas(emu.difficulties) +
+    '<div class="emu-heading">2. PHƯƠNG HƯỚNG HOẠT ĐỘNG THÁNG ' + escapeHtml_(emu.nextMonth || '') + ' NĂM ' + escapeHtml_(emu.nextYear || '') + '</div>' + toParas(emu.directions) +
+    '<div class="emu-heading" style="margin-top:14px">III. ĐÁNH GIÁ VIÊN CHỨC TRONG KHOA THÁNG ' + escapeHtml_(emu.reviewMonth || '') + ' NĂM ' + escapeHtml_(emu.reviewYear || '') + '</div>' +
+    toParas(emu.evaluationSummary) +
+    (emu.consensusLine ? ('<p class="emu-p" style="margin-top:10px">' + escapeHtml_(emu.consensusLine) + '</p>') : '') +
+    '<table class="noborder"><tr>' +
+    '<td style="width:48%"><b>THƯ KÝ</b><div style="height:82px"></div><b>' + secName + '</b></td>' +
+    '<td style="width:52%"><b>TRƯỞNG KHOA</b>' + sigBlock + '<b>' + signerDisplay + '</b></td>' +
+    '</tr></table></body></html>';
+}
+
 function buildBriefingPdfHtml_(briefing, sigDataUrl, sigMeta) {
   var p = briefing.payload || {};
+  if (p.docType === 'emulation') {
+    return buildEmulationPdfHtml_(briefing, sigDataUrl, sigMeta);
+  }
   var adm = p.admin || {};
   var sec = p.sections || {};
 

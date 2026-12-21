@@ -1974,6 +1974,129 @@ input[type="range"]::-webkit-slider-thumb:hover {
     color: var(--primary-light);
 }
 
+.btn-create-emulation {
+    min-height: 44px;
+    padding: 0 18px;
+    border-radius: 14px;
+    border: 0;
+    background: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+    color: #ffffff;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    box-shadow: 0 4px 14px rgba(217, 119, 6, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+    transition: var(--transition);
+    white-space: nowrap;
+}
+
+.btn-create-emulation:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(217, 119, 6, 0.42);
+    filter: brightness(1.06);
+    color: #ffffff;
+}
+
+.briefing-type-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 0.68rem;
+    font-weight: 800;
+    vertical-align: middle;
+}
+
+.briefing-type-badge.is-briefing {
+    background: var(--info-bg);
+    color: var(--info);
+}
+
+.briefing-type-badge.is-emulation {
+    background: var(--warning-bg);
+    color: #b45309;
+}
+
+[data-theme="dark"] .briefing-type-badge.is-emulation {
+    color: #fbbf24;
+}
+
+/* ── Emulation Minutes Document (Trích biên bản bình xét thi đua - Times New Roman A4) ── */
+.emulation-doc-paper {
+    font-family: "Times New Roman", Times, serif;
+    font-size: 13pt;
+    line-height: 1.48;
+    color: #000000;
+    max-width: 780px;
+    margin: 0 auto;
+    padding: 8px 14px 18px;
+}
+
+.emulation-doc-paper .emu-national {
+    text-align: center;
+    font-weight: 700;
+    font-size: 13pt;
+    line-height: 1.35;
+}
+
+.emulation-doc-paper .emu-motto {
+    text-align: center;
+    font-weight: 700;
+    font-size: 13.5pt;
+    margin-bottom: 18px;
+}
+
+.emulation-doc-paper .emu-motto span {
+    display: inline-block;
+    border-bottom: 1px solid #000000;
+    padding-bottom: 3px;
+}
+
+.emulation-doc-paper .emu-title {
+    text-align: center;
+    font-weight: 700;
+    font-size: 14pt;
+    line-height: 1.45;
+    margin: 12px 0 14px;
+}
+
+.emulation-doc-paper .emu-heading {
+    font-weight: 700;
+    margin: 10px 0 4px;
+}
+
+.emulation-doc-paper .emu-subheading {
+    font-weight: 700;
+    margin: 6px 0 4px;
+}
+
+.emulation-doc-paper .emu-org-line {
+    margin: 3px 0 3px 32px;
+    text-align: justify;
+}
+
+.emulation-doc-paper .emu-p {
+    text-indent: 1.1cm;
+    text-align: justify;
+    margin: 5px 0;
+}
+
+.emulation-doc-paper table.doc-noborder {
+    border: none;
+    width: 100%;
+    margin-top: 18px;
+    page-break-inside: avoid;
+}
+
+.emulation-doc-paper table.doc-noborder td {
+    border: none !important;
+    background: transparent !important;
+    padding: 4px 8px;
+    font-family: "Times New Roman", Times, serif;
+    font-size: 13pt;
+}
+
 .briefing-doc-paper {
     background: #ffffff;
     color: #111827;
