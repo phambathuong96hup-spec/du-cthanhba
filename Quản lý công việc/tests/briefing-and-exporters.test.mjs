@@ -619,4 +619,58 @@ vm.runInContext(`
   assert.equal(emuAutoTwo.admin.absentEntries.length, 2);
 }
 
+// 9. Quick Briefing (Giao ban nhanh — text-only) payload, HTML, and exports
+{
+  const quickPayload = sandbox.mergeBriefingPayload({
+    docType: 'quick_briefing',
+    admin: {
+      meetingDate: '2026-12-23',
+      startTime: '07:30',
+      endTime: '07:45',
+      chairName: 'Nguyễn Thị Hương Giang',
+      secretaryName: 'Phạm Bá Thương',
+      attendedCount: '16',
+      totalCount: '17',
+      absentEntries: [{ name: 'Hà Thị Thảo', reason: 'Nghỉ phép' }],
+    },
+    quickContent: '- Kho thuốc đảm bảo đủ cơ số trực.\n- Chiều nay rà soát dự trù vật tư quý I.',
+  }, '2026-12-23');
+
+  assert.equal(sandbox.getBriefingDocType(quickPayload), 'quick_briefing');
+  assert.equal(quickPayload.sections, undefined, 'Quick briefing payload should not carry detailed 7-department sections');
+  assert.equal(quickPayload.admin.absentCount, '1');
+
+  const quickRecord = {
+    id: 'BB-QB-01',
+    meetingDate: '2026-12-23',
+    title: 'Giao ban nhanh ngày 23/12/2026',
+    chairName: 'Nguyễn Thị Hương Giang',
+    secretaryName: 'Phạm Bá Thương',
+    status: 'Signed',
+    adminSignature: {
+      signedBy: 'Nguyễn Thị Hương Giang',
+      signedAtDisplay: '08:05 23/12/2026',
+      signatureDataUrl: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    },
+    payload: quickPayload,
+  };
+
+  const quickHtml = sandbox.buildBriefingDocumentHtml(quickRecord);
+  assert.equal(quickHtml.includes('BIÊN BẢN HỌP GIAO BAN NHANH'), true);
+  assert.equal(quickHtml.includes('II. NỘI DUNG GIAO BAN'), true);
+  assert.equal(quickHtml.includes('Kho thuốc đảm bảo đủ cơ số trực.<br>- Chiều nay rà soát dự trù vật tư quý I.'), true);
+  assert.equal(quickHtml.includes('Tổ Kho'), false, 'Quick briefing document must omit detailed 7-department table');
+  assert.equal(quickHtml.includes('data:image/png;base64,'), true, 'Signed quick briefing must embed Admin signature');
+
+  vm.runInContext(`globalBriefings = [${JSON.stringify(quickRecord)}]`, sandbox);
+  const dlBefore = downloads.length;
+  const xlsxBefore = xlsxWorkbooks.length;
+  sandbox.exportBriefingSingle('BB-QB-01', 'doc');
+  sandbox.exportBriefingSingle('BB-QB-01', 'html');
+  sandbox.exportBriefingSingle('BB-QB-01', 'xlsx');
+  assert.equal(downloads.length, dlBefore + 2);
+  assert.equal(downloads[dlBefore].download.startsWith('BienBanGiaoBanNhanh_2026-12-23_BB-QB-01'), true);
+  assert.equal(xlsxWorkbooks.length, xlsxBefore + 1);
+}
+
 console.log('quan-ly-cong-viec briefing and exporter tests passed');

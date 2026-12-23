@@ -767,11 +767,15 @@ function signBriefing_(ss, postData, adminSigner) {
 
   var pdfHtml = buildBriefingPdfHtml_(briefingObj, sigDataUrl, sigMeta);
   var safeDateSlug = String(briefingObj.meetingDate || Utilities.formatDate(now, "GMT+7", "yyyy-MM-dd")).replace(/[^0-9-]/g, '');
-  var isEmulationDoc = briefingObj.payload && briefingObj.payload.docType === 'emulation';
+  var docType = (briefingObj.payload && briefingObj.payload.docType) || 'briefing';
+  var isEmulationDoc = docType === 'emulation';
+  var isQuickDoc = docType === 'quick_briefing';
   var emuInfo = (briefingObj.payload && briefingObj.payload.emulation) || {};
   var pdfFileName = isEmulationDoc
     ? ("BienBanBinhXetThiDua_T" + String(emuInfo.reviewMonth || '').replace(/[^0-9]/g, '') + "_" + String(emuInfo.reviewYear || '').replace(/[^0-9]/g, '') + "_" + id + ".pdf")
-    : ("BienBanGiaoBan_" + safeDateSlug + "_" + id + ".pdf");
+    : (isQuickDoc
+      ? ("BienBanGiaoBanNhanh_" + safeDateSlug + "_" + id + ".pdf")
+      : ("BienBanGiaoBan_" + safeDateSlug + "_" + id + ".pdf"));
   var htmlBlob = Utilities.newBlob(pdfHtml, 'text/html', pdfFileName.replace(/\.pdf$/, '.html'));
   var pdfFile;
   try {
@@ -898,10 +902,74 @@ function buildEmulationPdfHtml_(briefing, sigDataUrl, sigMeta) {
     '</tr></table></body></html>';
 }
 
+function buildQuickBriefingPdfHtml_(briefing, sigDataUrl, sigMeta) {
+  var p = briefing.payload || {};
+  var adm = p.admin || {};
+  var contentText = String(p.quickContent || '').trim();
+  var contentHtml = contentText
+    ? escapeHtml_(contentText).replace(/\n/g, '<br>')
+    : '<i style="color:#64748b">Chưa có nội dung giao ban</i>';
+
+  var absentEntries = Array.isArray(adm.absentEntries) ? adm.absentEntries : [];
+  var absentHtml = '';
+  if (absentEntries.length > 0) {
+    var rows = [];
+    for (var i = 0; i < absentEntries.length; i++) {
+      var n = String(absentEntries[i] && absentEntries[i].name || '').trim();
+      var r = String(absentEntries[i] && absentEntries[i].reason || '').trim();
+      rows.push((i + 1) + '. ' + escapeHtml_(n || ('Người vắng #' + (i + 1))) + (r ? (' — ' + escapeHtml_(r)) : ''));
+    }
+    absentHtml = '- Vắng: <b>' + absentEntries.length + '</b> đồng chí<br>' + rows.join('<br>');
+  } else {
+    absentHtml = '- Vắng: ' + escapeHtml_(adm.absentInfo || 'Không') + '<br>- Lý do: ' + escapeHtml_(adm.absentReason || '—');
+  }
+
+  var sigBlock = sigDataUrl
+    ? '<img class="sig-img" src="' + sigDataUrl + '" alt="Chữ ký Chủ trì"/><div style="font-size:8.5pt;color:#059669"><i>Đã ký lúc: ' + escapeHtml_(sigMeta.signedAtDisplay || '') + '</i></div>'
+    : '<div style="height:70px"></div>';
+
+  return '<!DOCTYPE html><html lang="vi"><head><meta charset="UTF-8"><style>' +
+    '@page{size:A4;margin:16mm 14mm}' +
+    'body{font-family:"DejaVu Sans",Arial,sans-serif;font-size:11pt;line-height:1.5;color:#111}' +
+    'table{width:100%;border-collapse:collapse;margin-bottom:12px}' +
+    'th,td{border:1px solid #333;padding:6px 9px;vertical-align:top}' +
+    '.noborder td{border:none;padding:2px 4px}' +
+    'h2{text-align:center;font-size:13.5pt;margin:12px 0 4px}' +
+    '.sub{text-align:center;font-size:10pt;color:#475569;margin-bottom:12px}' +
+    '.sec-hdr{font-weight:bold;background:#f1f5f9}' +
+    '.sig-img{height:105px;max-width:300px;width:auto;display:block;margin:4px auto}' +
+    '</style></head><body>' +
+    '<table class="noborder"><tr>' +
+    '<td style="width:50%;text-align:center"><b>TRUNG TÂM Y TẾ KHU VỰC THANH BA</b><br><b><u>KHOA DƯỢC - VT - TBYT</u></b></td>' +
+    '<td style="width:50%;text-align:center"><b>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br><b><u>Độc lập - Tự do - Hạnh phúc</u></b></td>' +
+    '</tr></table>' +
+    '<h2>BIÊN BẢN HỌP GIAO BAN NHANH</h2>' +
+    '<div class="sub">Ngày họp: <b>' + escapeHtml_(adm.meetingDate || briefing.meetingDate || '') + '</b> — Thời gian: <b>' + escapeHtml_(adm.startTime || '07:30') + ' - ' + escapeHtml_(adm.endTime || '08:00') + '</b></div>' +
+    '<table>' +
+    '<tr class="sec-hdr"><td colspan="2">I. THÔNG TIN CUỘC HỌP</td></tr>' +
+    '<tr><td style="width:50%"><b>Chủ trì:</b> ' + escapeHtml_(adm.chairName || briefing.chairName || '') +
+    '<br><b>Thư ký:</b> ' + escapeHtml_(adm.secretaryName || briefing.secretaryName || '') + '</td>' +
+    '<td style="width:50%"><b>Địa điểm:</b> ' + escapeHtml_(adm.location || 'Phòng giao ban Khoa Dược') +
+    '<br><b>Quân số:</b> ' + escapeHtml_(adm.attendedCount || '0') + '/' + escapeHtml_(adm.totalCount || '0') +
+    '<br>' + absentHtml + '</td></tr>' +
+    '</table>' +
+    '<table>' +
+    '<tr class="sec-hdr"><td>II. NỘI DUNG GIAO BAN</td></tr>' +
+    '<tr><td style="padding:12px 14px;min-height:140px">' + contentHtml + '</td></tr>' +
+    '</table>' +
+    '<table class="noborder" style="margin-top:18px"><tr>' +
+    '<td style="width:50%;text-align:center"><b>Thư ký</b><br><i>(Ký, ghi rõ họ tên)</i><div style="height:70px"></div><b>' + escapeHtml_(adm.secretaryName || briefing.secretaryName || '') + '</b></td>' +
+    '<td style="width:50%;text-align:center"><b>Chủ trì</b><br><i>(Chủ trì ký xác nhận)</i>' + sigBlock + '<b>' + escapeHtml_(sigMeta.signedBy || adm.chairName || briefing.chairName || '') + '</b></td>' +
+    '</tr></table></body></html>';
+}
+
 function buildBriefingPdfHtml_(briefing, sigDataUrl, sigMeta) {
   var p = briefing.payload || {};
   if (p.docType === 'emulation') {
     return buildEmulationPdfHtml_(briefing, sigDataUrl, sigMeta);
+  }
+  if (p.docType === 'quick_briefing') {
+    return buildQuickBriefingPdfHtml_(briefing, sigDataUrl, sigMeta);
   }
   var adm = p.admin || {};
   var sec = p.sections || {};

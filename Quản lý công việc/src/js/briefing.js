@@ -222,9 +222,62 @@ function formatBriefingAbsentHtml(adm) {
 
 function getBriefingDocType(recordOrPayload) {
     if (!recordOrPayload) return 'briefing';
-    if (recordOrPayload.docType === 'emulation') return 'emulation';
-    if (recordOrPayload.payload && recordOrPayload.payload.docType === 'emulation') return 'emulation';
+    const raw = recordOrPayload.docType || recordOrPayload.payload?.docType || '';
+    if (raw === 'emulation') return 'emulation';
+    if (raw === 'quick_briefing') return 'quick_briefing';
     return 'briefing';
+}
+
+function createEmptyQuickBriefingPayload(dateStr = '') {
+    const todayIso = dateStr || (typeof toDateInputValue === 'function' ? toDateInputValue(new Date()) : new Date().toISOString().slice(0, 10));
+    const userFullName = typeof currentUser !== 'undefined' && currentUser?.name ? currentUser.name : '';
+    const userPosition = typeof currentUser !== 'undefined' && currentUser?.position
+        ? currentUser.position
+        : (typeof getStaffPosition === 'function' && userFullName ? getStaffPosition(userFullName) : 'Dược sĩ');
+    const chairDefault = 'Nguyễn Thị Hương Giang';
+    const chairPosition = (typeof getStaffPosition === 'function' ? getStaffPosition(chairDefault) : '') || 'Trưởng Khoa';
+    const totalStaff = typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF) ? ALL_STAFF.length : 18;
+
+    return {
+        docType: 'quick_briefing',
+        admin: {
+            chairName: chairDefault,
+            chairTitle: chairPosition,
+            secretaryName: userFullName,
+            secretaryTitle: userPosition || 'Dược sĩ',
+            attendedCount: String(totalStaff),
+            totalCount: String(totalStaff),
+            absentCount: '0',
+            absentInfo: 'Không',
+            absentReason: '',
+            absentEntries: [],
+            meetingDate: todayIso,
+            location: 'Phòng giao ban Khoa Dược',
+            startTime: '07:30',
+            endTime: '08:00',
+            durationText: '30 phút/ 1 buổi',
+        },
+        quickContent: '',
+    };
+}
+
+function mergeQuickBriefingPayload(rawPayload, dateStr = '') {
+    const base = createEmptyQuickBriefingPayload(dateStr);
+    const p = rawPayload && typeof rawPayload === 'object' ? rawPayload : {};
+    const mergedAdmin = { ...base.admin, ...(p.admin || {}) };
+    mergedAdmin.absentEntries = normalizeAbsentEntries(mergedAdmin);
+    const summary = summarizeAbsentEntries(mergedAdmin.absentEntries);
+    mergedAdmin.absentCount = summary.absentCount;
+    if (mergedAdmin.absentEntries.length > 0) {
+        mergedAdmin.absentInfo = summary.absentInfo;
+        mergedAdmin.absentReason = summary.absentReason;
+    }
+
+    return {
+        docType: 'quick_briefing',
+        admin: mergedAdmin,
+        quickContent: String(p.quickContent ?? ''),
+    };
 }
 
 function computeNextMonthYear(month, year) {
@@ -399,6 +452,9 @@ function mergeEmulationPayload(rawPayload, dateStr = '') {
 function mergeBriefingPayload(rawPayload, dateStr = '') {
     if (rawPayload && rawPayload.docType === 'emulation') {
         return mergeEmulationPayload(rawPayload, dateStr);
+    }
+    if (rawPayload && rawPayload.docType === 'quick_briefing') {
+        return mergeQuickBriefingPayload(rawPayload, dateStr);
     }
     const base = createEmptyBriefingPayload(dateStr);
     const p = rawPayload && typeof rawPayload === 'object' ? rawPayload : {};
@@ -645,10 +701,12 @@ function renderBriefings() {
                 </ul>
             </div>`;
 
-        const isEmu = getBriefingDocType(b) === 'emulation';
-        const typeBadge = isEmu
+        const docType = getBriefingDocType(b);
+        const typeBadge = docType === 'emulation'
             ? '<span class="briefing-type-badge is-emulation"><i class="bi bi-award-fill"></i>Bình xét thi đua</span>'
-            : '<span class="briefing-type-badge is-briefing"><i class="bi bi-journal-text"></i>Giao ban</span>';
+            : (docType === 'quick_briefing'
+                ? '<span class="briefing-type-badge is-quick"><i class="bi bi-lightning-charge-fill"></i>Giao ban nhanh</span>'
+                : '<span class="briefing-type-badge is-briefing"><i class="bi bi-journal-text"></i>Giao ban</span>');
 
         return `<tr class="fade-in cursor-pointer" style="animation-delay:${idx * 25}ms" onclick="openBriefingPreview(${jsBArg(b.id)})">
             <td class="fw-bold text-center" style="color:var(--text-light)">${idx + 1}</td>
@@ -774,9 +832,104 @@ function buildEmulationDocumentHtml(briefing) {
     `;
 }
 
+function buildQuickBriefingDocumentHtml(briefing) {
+    const p = mergeQuickBriefingPayload(briefing?.payload, briefing?.meetingDate);
+    const adm = p.admin;
+    const nl2br = (val) => escB(val || '').replace(/\n/g, '<br>');
+
+    const sigMeta = briefing?.adminSignature || null;
+    let sigVisualHtml = '<div style="height:68px"></div>';
+    if (sigMeta) {
+        const inlineImg = sigMeta.signatureDataUrl && /^data:image\/(png|jpeg|jpg);base64,/i.test(sigMeta.signatureDataUrl)
+            ? sigMeta.signatureDataUrl
+            : '';
+        const sigLink = typeof safeExternalUrl === 'function' ? safeExternalUrl(sigMeta.signatureFileUrl) : '';
+        const driveThumbUrl = sigMeta.signatureFileId
+            ? `https://drive.google.com/thumbnail?id=${encodeURIComponent(sigMeta.signatureFileId)}&sz=w400`
+            : '';
+        if (inlineImg) {
+            sigVisualHtml = `<img class="sig-img" src="${escBAttr(inlineImg)}" alt="Chữ ký Chủ trì"/>`;
+        } else if (driveThumbUrl) {
+            sigVisualHtml = `<img class="sig-img" src="${escBAttr(driveThumbUrl)}" alt="Chữ ký Chủ trì" onerror="this.style.display='none'"/>`;
+            if (sigLink) {
+                sigVisualHtml += `<div style="font-size:8.5pt"><a href="${escBAttr(sigLink)}" target="_blank" rel="noopener noreferrer">Xem file chữ ký gốc</a></div>`;
+            }
+        } else if (sigLink) {
+            sigVisualHtml = `<div style="margin:12px 0;font-size:9.5pt;color:#059669"><b>[Đã ký điện tử]</b> <a href="${escBAttr(sigLink)}" target="_blank" rel="noopener noreferrer">Xem chữ ký</a></div>`;
+        }
+        sigVisualHtml += `<div style="font-size:8.5pt;color:#059669;margin-bottom:4px"><i>Đã ký lúc: ${escB(sigMeta.signedAtDisplay || formatBriefingDateVN(sigMeta.signedAt))}</i></div>`;
+    } else {
+        sigVisualHtml = '<div style="height:62px;display:flex;align-items:center;justify-content:center;color:#94a3b8;font-style:italic;font-size:9pt">(Chưa ký online)</div>';
+    }
+
+    const durationDisplay = computeBriefingDuration(adm.startTime, adm.endTime) || adm.durationText || '30 phút/ 1 buổi';
+    const contentText = String(p.quickContent || '').trim();
+    const contentHtml = contentText
+        ? nl2br(contentText)
+        : '<span style="color:#64748b"><i>Chưa có nội dung giao ban</i></span>';
+
+    return `
+        <table class="doc-noborder">
+            <tr>
+                <td style="width:50%;text-align:center">
+                    <b>TRUNG TÂM Y TẾ KHU VỰC THANH BA</b><br>
+                    <b><u>KHOA DƯỢC - VT - TBYT</u></b>
+                </td>
+                <td style="width:50%;text-align:center">
+                    <b>CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM</b><br>
+                    <b><u>Độc lập - Tự do - Hạnh phúc</u></b>
+                </td>
+            </tr>
+        </table>
+        <div class="doc-title">BIÊN BẢN HỌP GIAO BAN NHANH</div>
+        <div class="doc-subtitle">Ngày họp: <b>${escB(formatBriefingDateVN(adm.meetingDate || briefing?.meetingDate))}</b> — Thời gian: <b>${escB(adm.startTime || '07:30')} - ${escB(adm.endTime || '08:00')}</b> (${escB(durationDisplay)})</div>
+
+        <table>
+            <tr class="doc-sec-hdr"><td colspan="2"><b>I. THÔNG TIN CUỘC HỌP</b></td></tr>
+            <tr>
+                <td style="width:50%">
+                    <b>Chủ trì:</b> ${escB(adm.chairName || briefing?.chairName || 'Nguyễn Thị Hương Giang')}${adm.chairTitle ? ` (${escB(adm.chairTitle)})` : ''}<br>
+                    <b>Thư ký:</b> ${escB(adm.secretaryName || briefing?.secretaryName || '')}${adm.secretaryTitle ? ` (${escB(adm.secretaryTitle)})` : ''}
+                </td>
+                <td style="width:50%">
+                    <b>Địa điểm:</b> ${escB(adm.location || 'Phòng giao ban Khoa Dược')}<br>
+                    <b>Quân số:</b> Tham dự <b>${escB(adm.attendedCount || '0')}/${escB(adm.totalCount || '0')}</b><br>
+                    ${formatBriefingAbsentHtml(adm)}
+                </td>
+            </tr>
+        </table>
+
+        <table>
+            <tr class="doc-sec-hdr"><td><b>II. NỘI DUNG GIAO BAN</b></td></tr>
+            <tr>
+                <td style="padding:12px 14px;line-height:1.65;min-height:140px">${contentHtml}</td>
+            </tr>
+        </table>
+
+        <table class="doc-noborder" style="margin-top:18px">
+            <tr>
+                <td style="width:50%;text-align:center">
+                    <b>Thư ký</b><br><i>(Ký, ghi rõ họ tên)</i>
+                    <div style="height:68px"></div>
+                    <b>${escB(adm.secretaryName || briefing?.secretaryName || '')}</b>
+                </td>
+                <td style="width:50%;text-align:center">
+                    <b>Chủ trì</b><br><i>(Chủ trì ký xác nhận)</i>
+                    ${sigVisualHtml}
+                    <b>${escB(sigMeta?.signedBy || adm.chairName || briefing?.chairName || 'Nguyễn Thị Hương Giang')}</b>
+                </td>
+            </tr>
+        </table>
+    `;
+}
+
 function buildBriefingDocumentHtml(briefing) {
-    if (getBriefingDocType(briefing) === 'emulation') {
+    const docType = getBriefingDocType(briefing);
+    if (docType === 'emulation') {
         return buildEmulationDocumentHtml(briefing);
+    }
+    if (docType === 'quick_briefing') {
+        return buildQuickBriefingDocumentHtml(briefing);
     }
     const p = mergeBriefingPayload(briefing?.payload, briefing?.meetingDate);
     const adm = p.admin;
@@ -1186,14 +1339,22 @@ function openBriefingEditor(id = null, requestedDocType = 'briefing') {
         }
     }
 
-    const docType = record ? getBriefingDocType(record) : (requestedDocType === 'emulation' ? 'emulation' : 'briefing');
+    const docType = record
+        ? getBriefingDocType(record)
+        : (requestedDocType === 'emulation'
+            ? 'emulation'
+            : (requestedDocType === 'quick_briefing' ? 'quick_briefing' : 'briefing'));
     const payload = docType === 'emulation'
         ? mergeEmulationPayload(record?.payload, record?.meetingDate)
-        : mergeBriefingPayload(record?.payload, record?.meetingDate);
+        : (docType === 'quick_briefing'
+            ? mergeQuickBriefingPayload(record?.payload, record?.meetingDate)
+            : mergeBriefingPayload(record?.payload, record?.meetingDate));
 
     const defaultTitle = docType === 'emulation'
         ? `Trích biên bản họp Khoa Dược bình xét thi đua tháng ${payload.emulation.reviewMonth} năm ${payload.emulation.reviewYear}`
-        : `Biên bản giao ban ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`;
+        : (docType === 'quick_briefing'
+            ? `Giao ban nhanh ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`
+            : `Biên bản giao ban ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`);
 
     currentBriefingDraft = {
         id: record ? record.id : '',
@@ -1234,6 +1395,18 @@ function cloneBriefing(id) {
             title: `Trích biên bản họp Khoa Dược bình xét thi đua tháng ${nextReview.month} năm ${nextReview.year}`,
             payload: clonedPayload,
         };
+    } else if (docType === 'quick_briefing') {
+        const clonedPayload = mergeQuickBriefingPayload(source.payload, todayIso);
+        clonedPayload.admin.meetingDate = todayIso;
+        clonedPayload.admin.secretaryName = currentUser?.name || clonedPayload.admin.secretaryName;
+
+        currentBriefingDraft = {
+            id: '',
+            docType: 'quick_briefing',
+            status: 'Draft',
+            title: `Giao ban nhanh ngày ${formatBriefingDateVN(todayIso)}`,
+            payload: clonedPayload,
+        };
     } else {
         const clonedPayload = mergeBriefingPayload(source.payload, todayIso);
         clonedPayload.admin.meetingDate = todayIso;
@@ -1253,18 +1426,186 @@ function cloneBriefing(id) {
     showToast('Đã tạo bản nháp mới kế thừa thông tin từ kỳ trước.', 'primary');
 }
 
+function renderQuickBriefingEditorForm() {
+    const body = document.getElementById('briefingEditorBody');
+    const titleEl = document.getElementById('briefingEditorModalLabel');
+    const subEl = document.getElementById('briefingEditorModalSubtitle');
+    const signAndSaveBtn = document.getElementById('btnBriefingSaveAndSign');
+    if (!body || !currentBriefingDraft) return;
+
+    const isAdmin = typeof isAdminUser === 'function' && isAdminUser(currentUser);
+    if (titleEl) {
+        titleEl.textContent = currentBriefingDraft.id
+            ? `Chỉnh sửa Giao ban nhanh (${currentBriefingDraft.id})`
+            : 'Giao ban nhanh (Nhập văn bản)';
+    }
+    if (subEl) {
+        subEl.textContent = 'Ghi nhanh nội dung cuộc họp giao ban bằng văn bản tự do — bỏ qua các mục chi tiết từng tổ';
+    }
+    if (signAndSaveBtn) {
+        signAndSaveBtn.style.display = isAdmin ? 'inline-flex' : 'none';
+    }
+
+    const p = mergeQuickBriefingPayload(currentBriefingDraft.payload, currentBriefingDraft.payload?.admin?.meetingDate);
+    currentBriefingDraft.payload = p;
+    const adm = p.admin;
+
+    const savedDraftMeta = getBriefingAutosaveDraft(currentBriefingDraft.id);
+    const recoveryBannerHtml = (savedDraftMeta && getBriefingDocType(savedDraftMeta.payload) === 'quick_briefing') ? `
+        <div class="briefing-recovery-banner mb-3" id="briefingRecoveryBanner">
+            <div class="d-flex align-items-center gap-2">
+                <i class="bi bi-clock-history text-warning fs-5"></i>
+                <div class="small">
+                    <b>Có bản nháp tự động lưu tạm</b> lúc ${escB(savedDraftMeta.savedAtDisplay || '')}. Bạn có muốn khôi phục không?
+                </div>
+            </div>
+            <div class="d-flex gap-2 flex-shrink-0">
+                <button type="button" class="btn btn-sm btn-warning fw-bold rounded-pill px-3" onclick="restoreBriefingAutosave()">Khôi phục</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3" onclick="dismissBriefingAutosave()">Bỏ qua</button>
+            </div>
+        </div>
+    ` : '';
+
+    body.innerHTML = `
+        <div class="briefing-editor-sticky-bar mb-3">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span class="briefing-type-badge is-quick"><i class="bi bi-lightning-charge-fill"></i>Giao ban nhanh</span>
+                <span class="text-muted small">Chỉ nhập nội dung bằng văn bản — lược bỏ toàn bộ bảng mục chi tiết từng tổ</span>
+            </div>
+            <div class="briefing-editor-meta-pills">
+                <span class="briefing-progress-pill" id="quickBriefingStatsPill">0 dòng · 0 từ</span>
+                <span class="briefing-autosave-pill" id="briefingAutosaveStatus"><i class="bi bi-cloud-check"></i> Tự lưu tạm</span>
+            </div>
+        </div>
+        ${recoveryBannerHtml}
+
+        <div class="briefing-section-card mb-3">
+            <div class="briefing-section-title">
+                <span><i class="bi bi-info-circle me-1"></i>Thông tin chung buổi giao ban</span>
+            </div>
+            <div class="row g-2">
+                <div class="col-md-5">
+                    <label class="form-label-custom">Tiêu đề biên bản</label>
+                    <input type="text" class="form-control form-control-sm form-control-custom" id="briefingTitleInput" value="${escBAttr(currentBriefingDraft.title)}" placeholder="Giao ban nhanh ngày ...">
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label-custom">Ngày họp</label>
+                    <input type="date" class="form-control form-control-sm form-control-custom" data-brief="admin.meetingDate" value="${escBAttr(adm.meetingDate)}" onchange="syncBriefingTitleFromDate(this.value)">
+                </div>
+                <div class="col-3 col-md-1">
+                    <label class="form-label-custom">Bắt đầu</label>
+                    <input type="time" class="form-control form-control-sm form-control-custom" id="briefStartTimeInput" data-brief="admin.startTime" value="${escBAttr(adm.startTime)}" onchange="syncBriefingDuration()">
+                </div>
+                <div class="col-3 col-md-1">
+                    <label class="form-label-custom">Kết thúc</label>
+                    <input type="time" class="form-control form-control-sm form-control-custom" id="briefEndTimeInput" data-brief="admin.endTime" value="${escBAttr(adm.endTime)}" onchange="syncBriefingDuration()">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label-custom">Địa điểm</label>
+                    <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.location" value="${escBAttr(adm.location)}" placeholder="Phòng giao ban Khoa Dược">
+                </div>
+
+                <div class="col-md-3">
+                    <label class="form-label-custom">Chủ trì</label>
+                    <input type="text" class="form-control form-control-sm form-control-custom" data-brief="admin.chairName" value="${escBAttr(adm.chairName)}">
+                    <input type="hidden" data-brief="admin.chairTitle" value="${escBAttr(adm.chairTitle)}">
+                </div>
+                <div class="col-md-3">
+                    <label class="form-label-custom">Thư ký ghi chép</label>
+                    <select class="form-select form-select-sm form-control-custom" data-brief="admin.secretaryName" onchange="syncSecretaryTitleFromSelect(this.value)">
+                        ${renderStaffSelectOptions(adm.secretaryName)}
+                    </select>
+                    <input type="hidden" id="briefSecretaryTitleInput" data-brief="admin.secretaryTitle" value="${escBAttr(adm.secretaryTitle)}">
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label-custom">Tham dự</label>
+                    <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="briefAttendedCount" data-brief="admin.attendedCount" value="${escBAttr(adm.attendedCount)}" oninput="syncBriefingAbsentFromCounts()">
+                </div>
+                <div class="col-6 col-md-2">
+                    <label class="form-label-custom">Tổng quân số</label>
+                    <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="briefTotalCount" data-brief="admin.totalCount" value="${escBAttr(adm.totalCount)}" oninput="syncBriefingAbsentFromCounts()">
+                </div>
+                <div class="col-md-2">
+                    <label class="form-label-custom">Số người vắng</label>
+                    <input type="number" min="0" class="form-control form-control-sm form-control-custom" id="briefAbsentCount" data-brief="admin.absentCount" value="${escBAttr(adm.absentCount || String((adm.absentEntries || []).length))}" oninput="syncBriefingAbsentFromAbsentInput()">
+                </div>
+                <input type="hidden" id="briefDurationInput" data-brief="admin.durationText" value="${escBAttr(adm.durationText)}">
+
+                <div class="col-12 ${(adm.absentEntries || []).length > 0 ? '' : 'd-none'}" id="briefAbsentSection">
+                    <div class="briefing-absent-box mt-1">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                            <div class="small fw-bold" style="color:var(--text-main)">
+                                <i class="bi bi-person-x me-1 text-warning"></i>Danh sách vắng (<span id="briefAbsentBadgeCount">${(adm.absentEntries || []).length}</span> người)
+                            </div>
+                            <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-2 py-0" onclick="addBriefingAbsentRow()">
+                                <i class="bi bi-plus-lg me-1"></i>Thêm người vắng
+                            </button>
+                        </div>
+                        <div id="briefAbsentRows">${renderBriefingAbsentRowsHtml(adm.absentEntries || [])}</div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="briefing-section-card">
+            <div class="briefing-section-title">
+                <span><i class="bi bi-file-earmark-text me-1"></i>Nội dung giao ban (văn bản)</span>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-0" onclick="insertQuickBriefingBullet()" title="Chèn gạch đầu dòng mới">
+                        <i class="bi bi-list-ul me-1"></i>+ Gạch đầu dòng
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-2 py-0" onclick="appendNewLineToTextarea('quickBriefingContentInput')" title="Thêm dòng mới">
+                        <i class="bi bi-arrow-return-left me-1"></i>Xuống dòng
+                    </button>
+                </div>
+            </div>
+            <textarea
+                id="quickBriefingContentInput"
+                class="form-control form-control-custom briefing-autogrow quick-briefing-textarea"
+                rows="12"
+                data-brief="quickContent"
+                placeholder="Nhập trực tiếp nội dung buổi giao ban tại đây...&#10;&#10;Ví dụ:&#10;- Tình hình thuốc, vật tư, kho trong ngày: ...&#10;- Các vấn đề phát sinh cần xử lý ngay: ...&#10;- Kết luận và phân công của Chủ trì: ..."
+            >${escB(p.quickContent)}</textarea>
+            <div class="text-muted small mt-2">
+                <i class="bi bi-keyboard me-1"></i>Mẹo: Nhấn <b>Enter</b> để xuống dòng (tự tiếp nối gạch đầu dòng <code>- </code> nếu đang gạch ý). Biên bản vẫn hỗ trợ <b>Ký online 1 chạm</b>, <b>Lưu Google Drive</b> và xuất đủ <b>PDF / Word / Excel / CSV / HTML / JSON</b>.
+            </div>
+        </div>
+    `;
+
+    initBriefingEditorUX();
+}
+
+function insertQuickBriefingBullet() {
+    const el = document.getElementById('quickBriefingContentInput');
+    if (!el) return;
+    const val = String(el.value || '');
+    const prefix = val.length === 0 ? '- ' : (val.endsWith('\n') ? '- ' : '\n- ');
+    el.value = val + prefix;
+    el.focus();
+    el.selectionStart = el.selectionEnd = el.value.length;
+    autoResizeBriefingTextarea(el);
+    scheduleBriefingAutosave();
+    updateBriefingCompletionStatus();
+}
+
 function renderBriefingEditorForm() {
-    if (currentBriefingDraft && getBriefingDocType(currentBriefingDraft) === 'emulation') {
-        return renderEmulationEditorForm();
+    if (currentBriefingDraft) {
+        const dt = getBriefingDocType(currentBriefingDraft);
+        if (dt === 'emulation') return renderEmulationEditorForm();
+        if (dt === 'quick_briefing') return renderQuickBriefingEditorForm();
     }
     const body = document.getElementById('briefingEditorBody');
     const titleEl = document.getElementById('briefingEditorModalLabel');
+    const subEl = document.getElementById('briefingEditorModalSubtitle');
     const signAndSaveBtn = document.getElementById('btnBriefingSaveAndSign');
     if (!body || !currentBriefingDraft) return;
 
     const isAdmin = typeof isAdminUser === 'function' && isAdminUser(currentUser);
     if (titleEl) {
         titleEl.textContent = currentBriefingDraft.id ? `Chỉnh sửa Biên bản Giao ban (${currentBriefingDraft.id})` : 'Lập Biên bản Họp Giao ban Mới';
+    }
+    if (subEl) {
+        subEl.textContent = 'Biên bản họp giao ban Khoa Dược - VT - TBYT (28 - 30 phút/buổi)';
     }
     if (signAndSaveBtn) {
         signAndSaveBtn.style.display = isAdmin ? 'inline-flex' : 'none';
@@ -1896,6 +2237,7 @@ function dismissBriefingAutosave() {
 function renderEmulationEditorForm() {
     const body = document.getElementById('briefingEditorBody');
     const titleEl = document.getElementById('briefingEditorModalLabel');
+    const subEl = document.getElementById('briefingEditorModalSubtitle');
     const signAndSaveBtn = document.getElementById('btnBriefingSaveAndSign');
     if (!body || !currentBriefingDraft) return;
 
@@ -1904,6 +2246,9 @@ function renderEmulationEditorForm() {
         titleEl.textContent = currentBriefingDraft.id
             ? `Chỉnh sửa Biên bản Bình xét thi đua (${currentBriefingDraft.id})`
             : 'Lập Trích Biên bản Bình xét Thi đua';
+    }
+    if (subEl) {
+        subEl.textContent = 'Trích biên bản họp Khoa Dược bình xét thi đua hàng tháng (Times New Roman A4)';
     }
     if (signAndSaveBtn) {
         signAndSaveBtn.style.display = isAdmin ? 'inline-flex' : 'none';
@@ -2234,8 +2579,21 @@ function refreshEmulationLivePreview() {
 function updateBriefingCompletionStatus() {
     const body = document.getElementById('briefingEditorBody');
     if (!body) return;
-    if (currentBriefingDraft && getBriefingDocType(currentBriefingDraft) === 'emulation') {
+    const activeDocType = currentBriefingDraft ? getBriefingDocType(currentBriefingDraft) : 'briefing';
+    if (activeDocType === 'emulation') {
         refreshEmulationLivePreview();
+        return;
+    }
+    if (activeDocType === 'quick_briefing') {
+        const text = String(document.getElementById('quickBriefingContentInput')?.value || '');
+        const trimmed = text.trim();
+        const lines = trimmed ? trimmed.split(/\r?\n/).filter(l => l.trim().length > 0).length : 0;
+        const words = trimmed ? trimmed.split(/\s+/).filter(Boolean).length : 0;
+        const statsPill = document.getElementById('quickBriefingStatsPill');
+        if (statsPill) {
+            statsPill.textContent = `${lines} dòng · ${words} từ`;
+            statsPill.classList.toggle('is-complete', words > 0);
+        }
         return;
     }
     const payload = collectBriefingPayloadFromForm();
@@ -2310,7 +2668,11 @@ function scrollBriefingSection(sectionId, btn) {
 
 function syncBriefingTitleFromDate(dateStr) {
     const titleInput = document.getElementById('briefingTitleInput');
-    if (titleInput && (!titleInput.value || titleInput.value.startsWith('Biên bản giao ban ngày '))) {
+    if (!titleInput) return;
+    const isQuick = currentBriefingDraft && getBriefingDocType(currentBriefingDraft) === 'quick_briefing';
+    if (isQuick && (!titleInput.value || titleInput.value.startsWith('Giao ban nhanh ngày '))) {
+        titleInput.value = `Giao ban nhanh ngày ${formatBriefingDateVN(dateStr)}`;
+    } else if (!titleInput.value || titleInput.value.startsWith('Biên bản giao ban ngày ')) {
         titleInput.value = `Biên bản giao ban ngày ${formatBriefingDateVN(dateStr)}`;
     }
 }
@@ -2498,8 +2860,12 @@ async function prefillComplianceIntoBriefing() {
 }
 
 function collectBriefingPayloadFromForm() {
-    const isEmulation = currentBriefingDraft && getBriefingDocType(currentBriefingDraft) === 'emulation';
-    const payload = isEmulation ? createEmptyEmulationPayload() : createEmptyBriefingPayload();
+    const docType = currentBriefingDraft ? getBriefingDocType(currentBriefingDraft) : 'briefing';
+    const isEmulation = docType === 'emulation';
+    const isQuick = docType === 'quick_briefing';
+    const payload = isEmulation
+        ? createEmptyEmulationPayload()
+        : (isQuick ? createEmptyQuickBriefingPayload() : createEmptyBriefingPayload());
     const container = document.getElementById('briefingEditorBody');
     if (!container) return payload;
 
@@ -2533,6 +2899,20 @@ function collectBriefingPayloadFromForm() {
         return payload;
     }
 
+    if (isQuick) {
+        payload.docType = 'quick_briefing';
+        const absentRows = [...container.querySelectorAll('.briefing-absent-row')].map(row => ({
+            name: String(row.querySelector('[data-absent-field="name"]')?.value ?? '').trim(),
+            reason: String(row.querySelector('[data-absent-field="reason"]')?.value ?? '').trim(),
+        }));
+        payload.admin.absentEntries = absentRows;
+        const summary = summarizeAbsentEntries(absentRows);
+        payload.admin.absentCount = summary.absentCount;
+        payload.admin.absentInfo = summary.absentInfo;
+        payload.admin.absentReason = summary.absentReason;
+        return payload;
+    }
+
     const listsMap = {};
     container.querySelectorAll('[data-brief-list]').forEach(el => {
         const key = el.dataset.briefList;
@@ -2560,11 +2940,13 @@ async function saveBriefingForm(targetStatus = 'Draft', openSignAfter = false) {
     }
 
     const payload = collectBriefingPayloadFromForm();
-    const isEmu = getBriefingDocType(payload) === 'emulation';
+    const docType = getBriefingDocType(payload);
     const title = (document.getElementById('briefingTitleInput')?.value || '').trim()
-        || (isEmu
+        || (docType === 'emulation'
             ? `Trích biên bản họp Khoa Dược bình xét thi đua tháng ${payload.emulation.reviewMonth} năm ${payload.emulation.reviewYear}`
-            : `Biên bản giao ban ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`);
+            : (docType === 'quick_briefing'
+                ? `Giao ban nhanh ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`
+                : `Biên bản giao ban ngày ${formatBriefingDateVN(payload.admin.meetingDate)}`));
 
     const btn = openSignAfter
         ? document.getElementById('btnBriefingSaveAndSign')
@@ -2593,6 +2975,7 @@ async function saveBriefingForm(targetStatus = 'Draft', openSignAfter = false) {
         if (saved) {
             currentBriefingDraft = {
                 id: saved.id,
+                docType: getBriefingDocType(saved),
                 status: saved.status,
                 title: saved.title,
                 payload: mergeBriefingPayload(saved.payload, saved.meetingDate),
@@ -3883,7 +4266,39 @@ async function deleteBriefing(id) {
 
 /* ── Export Helpers for Briefings ── */
 function briefingToExportTables(briefing) {
-    if (getBriefingDocType(briefing) === 'emulation') {
+    const docType = getBriefingDocType(briefing);
+    if (docType === 'quick_briefing') {
+        const p = mergeQuickBriefingPayload(briefing?.payload, briefing?.meetingDate);
+        const adm = p.admin;
+        const adminRows = [
+            { 'Mục': 'Loại biên bản', 'Giá trị': 'Biên bản giao ban nhanh' },
+            { 'Mục': 'Mã biên bản', 'Giá trị': briefing.id || '' },
+            { 'Mục': 'Tiêu đề', 'Giá trị': briefing.title || '' },
+            { 'Mục': 'Trạng thái', 'Giá trị': briefing.status || '' },
+            { 'Mục': 'Ngày họp', 'Giá trị': formatBriefingDateVN(adm.meetingDate || briefing.meetingDate) },
+            { 'Mục': 'Thời gian', 'Giá trị': `${adm.startTime} - ${adm.endTime} (${computeBriefingDuration(adm.startTime, adm.endTime) || adm.durationText})` },
+            { 'Mục': 'Địa điểm', 'Giá trị': adm.location || '' },
+            { 'Mục': 'Chủ trì', 'Giá trị': adm.chairName || '' },
+            { 'Mục': 'Thư ký', 'Giá trị': adm.secretaryName || '' },
+            { 'Mục': 'Tham dự / Tổng', 'Giá trị': `${adm.attendedCount}/${adm.totalCount} (Vắng: ${adm.absentInfo}${adm.absentReason ? ' — ' + adm.absentReason : ''})` },
+            { 'Mục': 'Link Google Drive', 'Giá trị': briefing.driveFileUrl || 'Chưa lưu Drive' },
+        ];
+        const routineRows = [
+            {
+                'TT': 1,
+                'Bộ phận': 'Giao ban nhanh',
+                'Người báo cáo': adm.secretaryName || adm.chairName || '',
+                'Nội dung báo cáo': p.quickContent || '',
+                'Vấn đề tồn tại / Lý do': '',
+                'Giải pháp / Chỉ đạo của Chủ trì': '',
+            },
+        ];
+        const closingRows = [
+            { 'Mục': 'Nội dung giao ban', 'Nội dung': p.quickContent || '' },
+        ];
+        return { adminRows, routineRows, closingRows };
+    }
+    if (docType === 'emulation') {
         const p = mergeEmulationPayload(briefing?.payload, briefing?.meetingDate);
         const adm = p.admin;
         const emu = p.emulation;
@@ -4001,14 +4416,20 @@ function exportBriefingSingle(id, format) {
     const briefing = globalBriefings.find(b => String(b.id) === String(id));
     if (!briefing) return showToast('Không tìm thấy biên bản để xuất!', 'warning');
 
-    const isEmu = getBriefingDocType(briefing) === 'emulation';
+    const docType = getBriefingDocType(briefing);
+    const isEmu = docType === 'emulation';
+    const isQuick = docType === 'quick_briefing';
     const dateSlug = String(briefing.meetingDate || 'giao-ban').slice(0, 10);
     const emuM = briefing?.payload?.emulation?.reviewMonth || '';
     const emuY = briefing?.payload?.emulation?.reviewYear || '';
     const baseName = isEmu
         ? `BienBanBinhXetThiDua_T${emuM || '00'}_${emuY || dateSlug.slice(0, 4)}_${briefing.id}`
-        : `BienBanGiaoBan_${dateSlug}_${briefing.id}`;
-    const defaultTitle = isEmu ? 'Trích biên bản họp Khoa Dược bình xét thi đua' : 'Biên bản giao ban';
+        : (isQuick
+            ? `BienBanGiaoBanNhanh_${dateSlug}_${briefing.id}`
+            : `BienBanGiaoBan_${dateSlug}_${briefing.id}`);
+    const defaultTitle = isEmu
+        ? 'Trích biên bản họp Khoa Dược bình xét thi đua'
+        : (isQuick ? 'Biên bản giao ban nhanh' : 'Biên bản giao ban');
 
     if (format === 'json') {
         return exportJsonFile(`${baseName}.json`, briefing);
