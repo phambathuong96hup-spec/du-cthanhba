@@ -104,7 +104,7 @@ function selectSidebarMonth(monthNum) {
     const reportMonthEl = document.getElementById('reportMonthSelect');
     if (reportMonthEl) reportMonthEl.value = ym;
 
-    if (activeTab === 'pills-compliance' || activeTab === 'pills-staff') {
+    if (activeTab === 'pills-compliance' || activeTab === 'pills-staff' || activeTab === 'pills-appendix') {
         switchTab('pills-list', document.querySelector('#sidebar .nav-link-custom[onclick*="pills-list"]'));
         activeTab = 'pills-list';
         showToast(`Đã chuyển sang Danh sách công việc để lọc tháng T${monthNum}/${sidebarSelectedYear}`, 'primary');
@@ -181,7 +181,7 @@ function jumpToTodayMonth() {
     const reportMonthEl = document.getElementById('reportMonthSelect');
     if (reportMonthEl) reportMonthEl.value = ym;
 
-    if (activeTab === 'pills-compliance' || activeTab === 'pills-staff') {
+    if (activeTab === 'pills-compliance' || activeTab === 'pills-staff' || activeTab === 'pills-appendix') {
         switchTab('pills-list', document.querySelector('#sidebar .nav-link-custom[onclick*="pills-list"]'));
         activeTab = 'pills-list';
     }
@@ -346,7 +346,7 @@ document.addEventListener('DOMContentLoaded', () => {
     syncSidebarMonthHighlight();
 
     // Guard against browser password manager autofilling search bars on load
-    ['searchInput', 'briefingSearchInput', 'staffSearchInput'].forEach(id => {
+    ['searchInput', 'briefingSearchInput', 'staffSearchInput', 'groupSearchInput', 'appendixSearchInput'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.value = '';
     });
@@ -383,6 +383,9 @@ document.addEventListener('DOMContentLoaded', () => {
     updateNotificationUI();
 
     // Load initial data
+    if (typeof loadGroupsDirectory === 'function') {
+        loadGroupsDirectory(true);
+    }
     if (typeof loadStaffDirectory === 'function') {
         loadStaffDirectory(true);
     }
@@ -395,10 +398,11 @@ document.addEventListener('DOMContentLoaded', () => {
 // ── UI Navigation ──
 const TAB_TITLES = {
     'pills-list': 'Danh sách công việc',
+    'pills-appendix': 'Phụ lục giao việc chung',
     'pills-report': 'Báo cáo & Thống kê',
     'pills-compliance': 'Nội quy',
     'pills-briefing': 'Biên bản giao ban',
-    'pills-staff': 'Quản lý nhân sự',
+    'pills-staff': 'Nhân sự & Phân tổ',
 };
 
 window.switchTab = function(tabId, element) {

@@ -271,6 +271,25 @@ function openTaskDetail(id) {
     }).join('');
 
     document.getElementById('detailNotes').innerText = task[5] || 'Không có ghi chú';
+
+    const appSection = document.getElementById('detailAppendixSection');
+    const appListEl = document.getElementById('detailAppendixList');
+    if (appSection && appListEl) {
+        const appendixItems = typeof parseTaskAppendixList === 'function' ? parseTaskAppendixList(task[14]) : [];
+        if (appendixItems.length > 0) {
+            appSection.classList.remove('d-none');
+            appListEl.innerHTML = appendixItems.map((f, idx) => `
+                <a href="${escapeAttr(f.url)}" target="_blank" rel="noopener noreferrer" class="appendix-file-pill">
+                    <i class="bi ${typeof getFileIconClass === 'function' ? getFileIconClass(f.name, f.mimeType) : 'bi-paperclip'}"></i>
+                    <span>${escapeHtml(f.name || `Tài liệu ${idx + 1}`)}</span>
+                    <i class="bi bi-box-arrow-up-right" style="font-size:0.68rem"></i>
+                </a>
+            `).join('');
+        } else {
+            appSection.classList.add('d-none');
+            appListEl.innerHTML = '';
+        }
+    }
     renderChecklist(id);
 
     const timeline = document.getElementById('detailTimeline');

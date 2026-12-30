@@ -187,8 +187,8 @@ async function triggerNormalizeAssignees(btn) {
         return showToast('⛔ Chỉ Admin mới có quyền chuẩn hóa!', 'warning');
     }
     const ok = typeof appConfirm === 'function'
-        ? await appConfirm("Chuẩn hóa toàn bộ tên nhân sự trong Google Sheet theo danh sách Users chính thức?", { title: "Chuẩn hóa tên nhân sự", confirmText: "Chuẩn hóa" })
-        : confirm("Chuẩn hóa toàn bộ tên nhân sự trong Google Sheet theo danh sách Users chính thức?");
+        ? await appConfirm("Chuẩn hóa toàn bộ tên nhân sự và tên tổ trong Google Sheet theo danh mục chính thức?", { title: "Chuẩn hóa dữ liệu tổ & nhân sự", confirmText: "Chuẩn hóa" })
+        : confirm("Chuẩn hóa toàn bộ tên nhân sự và tên tổ trong Google Sheet theo danh mục chính thức?");
     if (!ok) return;
 
     const originalText = btn.innerHTML;

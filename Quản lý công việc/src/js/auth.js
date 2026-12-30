@@ -164,6 +164,9 @@ function applyLoginState() {
     if (typeof onStaffAuthChanged === 'function') {
         onStaffAuthChanged();
     }
+    if (typeof renderAppendices === 'function') {
+        renderAppendices();
+    }
     updateMySignatureButton();
 }
 

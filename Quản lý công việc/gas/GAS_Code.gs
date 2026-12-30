@@ -3,9 +3,36 @@ var SHEET_COMPLIANCE = 'Compliance';
 var SHEET_STAFF = 'Users';
 var SHEET_LOGS = 'SystemLogs';
 var SHEET_BRIEFINGS = 'Briefings';
+var SHEET_GROUPS = 'Groups';
+var SHEET_APPENDICES = 'TaskAppendices';
 
 var SPREADSHEET_ID = '10yRv_RD5ersJzD9xd-UDkZ8-hoiHxRBW6bz71qtMqoQ';
 var API_KEY = PropertiesService.getScriptProperties().getProperty("GEMINI_API_KEY");
+
+var GROUP_HEADERS = ['ID', 'TenTo', 'TruongTo', 'ThanhVien', 'MoTa', 'UpdatedAt'];
+
+var APPENDIX_HEADERS = [
+  'ID',
+  'Title',
+  'TargetGroups',
+  'DueDate',
+  'Status',
+  'Description',
+  'FilesJSON',
+  'CreatedBy',
+  'CreatedAt',
+  'UpdatedAt'
+];
+
+var DEFAULT_CANONICAL_GROUPS_ = [
+  { id: 'GRP-KHO', name: 'Tổ kho', leader: 'Đỗ Thị Nhật Lệ', members: ['Đỗ Thị Nhật Lệ'], description: 'Quản lý cấp phát, bảo quản kho thuốc nội trú & ngoại trú' },
+  { id: 'GRP-DLS', name: 'Tổ Dược lâm sàng', leader: '', members: [], description: 'Công tác dược lâm sàng, ADR, đi buồng, thông tin thuốc' },
+  { id: 'GRP-TTB', name: 'Tổ Trang thiết bị', leader: 'Kiều Mạnh Toàn', members: ['Kiều Mạnh Toàn'], description: 'Quản lý vật tư y tế, hóa chất, trang thiết bị y tế' },
+  { id: 'GRP-TKNVD', name: 'Tổ Thống kê và nghiệp vụ dược', leader: '', members: [], description: 'Thống kê dược, đối chiếu HIS, báo cáo định kỳ & nghiệp vụ dược' },
+  { id: 'GRP-TT', name: 'Tổ Truyền thông', leader: '', members: [], description: 'Truyền thông, tin bài chuyên môn Khoa Dược' },
+  { id: 'GRP-5S', name: 'Tổ 5S', leader: 'Nguyễn Duy Tiến', members: ['Nguyễn Duy Tiến'], description: 'Kiểm tra, giám sát và duy trì 5S toàn khoa' },
+  { id: 'GRP-CU', name: 'Tổ Cung ứng', leader: '', members: [], description: 'Lập kế hoạch, đấu thầu và cung ứng thuốc, vật tư, hóa chất' }
+];
 
 var BRIEFING_HEADERS = [
   'ID',
@@ -34,6 +61,8 @@ function doGet(e) {
     var params = (e && e.parameter) ? e.parameter : {};
     if (params.action == 'read_compliance') return readSheetData(SHEET_COMPLIANCE);
     if (params.action == 'read_staff_directory') return readStaffDirectory_(getSS());
+    if (params.action == 'read_groups') return readGroups_(getSS());
+    if (params.action == 'read_appendices') return readAppendices_(getSS());
     return readSheetData(SHEET_DATA);
   } catch (err) {
     logSystem("ERROR", "doGet Failed: " + err.toString());
@@ -124,8 +153,15 @@ function doPost(e) {
 
       // Hỗ trợ cả 2 tên field: type và taskType
       var taskType = postData.type || postData.taskType || '';
+      var uploadedTaskAppendix = uploadFilesToDriveFolder_(postData.appendixFiles, "PhuLucGiaoViec_KhoaDuoc");
+      var taskAppendixJson = uploadedTaskAppendix.length > 0 ? JSON.stringify(uploadedTaskAppendix) : '';
 
-      ss.getSheetByName(SHEET_DATA).appendRow([
+      var taskSheet = ss.getSheetByName(SHEET_DATA);
+      if (taskSheet.getLastRow() >= 1 && !String(taskSheet.getRange(1, 15).getValue() || '').trim()) {
+        taskSheet.getRange(1, 15).setValue('Phụ lục giao việc').setFontWeight('bold');
+      }
+
+      taskSheet.appendRow([
         Utilities.getUuid().slice(0, 8),  // [0] ID
         postData.taskName,                // [1] Tên
         'Todo',                           // [2] Trạng thái
@@ -139,7 +175,8 @@ function doPost(e) {
         taskType,                         // [10] Loại
         postData.group,                   // [11] Tổ
         postData.difficulty,              // [12] Độ khó
-        ""                                // [13] File
+        "",                               // [13] File báo cáo hoàn thành
+        taskAppendixJson                  // [14] File phụ lục giao việc
       ]);
 
       // --- Gửi thông báo: Email trực tiếp + Calendar event tại deadline ---
@@ -224,7 +261,10 @@ function doPost(e) {
     if (action == 'edit_task') {
       if (!isAdminRequest_(ss, postData)) return responseJSON({ status: 'error', message: 'Không có quyền!' });
       var sheet = ss.getSheetByName(SHEET_DATA);
-      var data = sheet.getDataRange().getValues();
+      if (sheet.getLastRow() >= 1 && !String(sheet.getRange(1, 15).getValue() || '').trim()) {
+        sheet.getRange(1, 15).setValue('Phụ lục giao việc').setFontWeight('bold');
+      }
+      var data = sheet.getRange(1, 1, sheet.getLastRow(), Math.max(sheet.getLastColumn(), 15)).getValues();
       for (var i = 1; i < data.length; i++) {
         if (String(data[i][0]) == postData.id) {
           sheet.getRange(i + 1, 2).setValue(postData.taskName);
@@ -238,6 +278,14 @@ function doPost(e) {
           sheet.getRange(i + 1, 11).setValue(postData.type || postData.taskType || data[i][10]);
           sheet.getRange(i + 1, 12).setValue(postData.group || data[i][11]);
           sheet.getRange(i + 1, 13).setValue(postData.difficulty);
+          if (postData.existingAppendix !== undefined || (postData.appendixFiles && postData.appendixFiles.length > 0)) {
+            var keptAppendix = Array.isArray(postData.existingAppendix)
+              ? postData.existingAppendix
+              : parseJsonSafe_(data[i][14], []);
+            var newUploaded = uploadFilesToDriveFolder_(postData.appendixFiles, "PhuLucGiaoViec_KhoaDuoc");
+            var mergedAppendix = (Array.isArray(keptAppendix) ? keptAppendix : []).concat(newUploaded);
+            sheet.getRange(i + 1, 15).setValue(mergedAppendix.length > 0 ? JSON.stringify(mergedAppendix) : '');
+          }
           logSystem("INFO", "Admin cập nhật công việc ID: " + postData.id);
           return responseJSON({ status: 'success', message: 'Đã cập nhật thông tin công việc!' });
         }
@@ -546,6 +594,44 @@ function doPost(e) {
       var authBriefDel = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền xóa biên bản!');
       if (authBriefDel.error) return authBriefDel.error;
       return deleteBriefing_(ss, postData);
+    }
+
+    // ======================================================
+    // PHÂN NHÓM (CÁC TỔ) — Admin quản lý danh mục tổ & thành viên
+    // ======================================================
+    if (action == 'read_groups') {
+      return readGroups_(ss);
+    }
+
+    if (action == 'save_group') {
+      var authGrpSave = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền phân nhóm (các tổ)!');
+      if (authGrpSave.error) return authGrpSave.error;
+      return saveGroupAdmin_(ss, postData, authGrpSave.user);
+    }
+
+    if (action == 'delete_group') {
+      var authGrpDel = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền xóa tổ!');
+      if (authGrpDel.error) return authGrpDel.error;
+      return deleteGroupAdmin_(ss, postData, authGrpDel.user);
+    }
+
+    // ======================================================
+    // PHỤ LỤC GIAO VIỆC CHO CÁC TỔ CHUNG (CÓ UPLOAD FILE DRIVE)
+    // ======================================================
+    if (action == 'read_appendices') {
+      return readAppendices_(ss);
+    }
+
+    if (action == 'save_appendix') {
+      var authAppSave = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền tạo/sửa phụ lục giao việc!');
+      if (authAppSave.error) return authAppSave.error;
+      return saveAppendixAdmin_(ss, postData, authAppSave.user);
+    }
+
+    if (action == 'delete_appendix') {
+      var authAppDel = requireAdminSession_(postData, '⛔ Chỉ Admin mới có quyền xóa phụ lục giao việc!');
+      if (authAppDel.error) return authAppDel.error;
+      return deleteAppendixAdmin_(ss, postData, authAppDel.user);
     }
 
     return responseJSON({ status: 'error', message: 'Action not found' });
@@ -1306,12 +1392,12 @@ function ensureUsersSheetStructure_(ss) {
   var sheet = ss.getSheetByName(SHEET_STAFF);
   if (!sheet) {
     sheet = ss.insertSheet(SHEET_STAFF);
-    sheet.appendRow(['Tên đăng nhập', 'Mã PIN', 'Họ và tên', 'Quyền', 'Email', 'Chức vụ', 'Chữ ký']);
-    sheet.getRange(1, 1, 1, 7).setFontWeight('bold');
+    sheet.appendRow(['Tên đăng nhập', 'Mã PIN', 'Họ và tên', 'Quyền', 'Email', 'Chức vụ', 'Chữ ký', 'Tổ']);
+    sheet.getRange(1, 1, 1, 8).setFontWeight('bold');
     return sheet;
   }
   if (sheet.getLastRow() === 0) {
-    sheet.appendRow(['Tên đăng nhập', 'Mã PIN', 'Họ và tên', 'Quyền', 'Email', 'Chức vụ', 'Chữ ký']);
+    sheet.appendRow(['Tên đăng nhập', 'Mã PIN', 'Họ và tên', 'Quyền', 'Email', 'Chức vụ', 'Chữ ký', 'Tổ']);
   } else {
     var col6Header = String(sheet.getRange(1, 6).getValue() || '').trim();
     if (!col6Header) {
@@ -1320,6 +1406,10 @@ function ensureUsersSheetStructure_(ss) {
     var col7Header = String(sheet.getRange(1, 7).getValue() || '').trim();
     if (!col7Header) {
       sheet.getRange(1, 7).setValue('Chữ ký').setFontWeight('bold');
+    }
+    var col8Header = String(sheet.getRange(1, 8).getValue() || '').trim();
+    if (!col8Header) {
+      sheet.getRange(1, 8).setValue('Tổ').setFontWeight('bold');
     }
   }
   return sheet;
@@ -1436,15 +1526,18 @@ function deleteMySignature_(ss, sigDeleter) {
 function readStaffDirectory_(ss) {
   var sheet = ensureUsersSheetStructure_(ss);
   if (sheet.getLastRow() <= 1) return responseJSON({ status: 'success', data: [] });
-  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.max(sheet.getLastColumn(), 6)).getValues();
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.max(sheet.getLastColumn(), 8)).getValues();
   var list = [];
   for (var i = 0; i < values.length; i++) {
     var parsed = splitNameAndPosition_(values[i][2], values[i][5]);
     if (!parsed.name) continue;
+    var grpStr = String(values[i][7] || '').trim();
+    var groups = grpStr ? grpStr.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [];
     list.push({
       name: parsed.name,
       position: parsed.position,
-      role: String(values[i][3] || 'User').trim()
+      role: String(values[i][3] || 'User').trim(),
+      groups: groups
     });
   }
   return responseJSON({ status: 'success', data: list });
@@ -1453,24 +1546,45 @@ function readStaffDirectory_(ss) {
 function readUsersAdmin_(ss) {
   var sheet = ensureUsersSheetStructure_(ss);
   if (sheet.getLastRow() <= 1) return responseJSON({ status: 'success', data: [] });
-  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.max(sheet.getLastColumn(), 7)).getValues();
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, Math.max(sheet.getLastColumn(), 8)).getValues();
   var users = [];
   for (var i = 0; i < values.length; i++) {
     if (!values[i][0] && !values[i][2]) continue;
     var parsed = splitNameAndPosition_(values[i][2], values[i][5]);
     var sigMeta = parseUserSignatureCell_(values[i][6]);
+    var grpStr = String(values[i][7] || '').trim();
+    var groups = grpStr ? grpStr.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [];
     users.push({
       username: String(values[i][0] || '').trim(),
       name: parsed.name,
       position: parsed.position,
       role: String(values[i][3] || 'User').trim(),
       email: String(values[i][4] || '').trim(),
+      groups: groups,
       hasSignature: !!sigMeta,
       signatureFileUrl: sigMeta ? (sigMeta.fileUrl || '') : '',
       signatureDataUrl: sigMeta ? (sigMeta.dataUrl || '') : ''
     });
   }
   return responseJSON({ status: 'success', data: users });
+}
+
+function normalizeGroupsInput_(rawGroups) {
+  var arr = Array.isArray(rawGroups)
+    ? rawGroups
+    : String(rawGroups || '').split(/[,;\n]+/);
+  var seen = {};
+  var out = [];
+  for (var i = 0; i < arr.length; i++) {
+    var g = String(arr[i] || '').trim();
+    if (!g) continue;
+    var key = g.toLowerCase();
+    if (!seen[key]) {
+      seen[key] = true;
+      out.push(g);
+    }
+  }
+  return out;
 }
 
 function addUserAdmin_(ss, postData, creator) {
@@ -1480,6 +1594,8 @@ function addUserAdmin_(ss, postData, creator) {
   var parsed = splitNameAndPosition_(postData.name, postData.position);
   var role = String(postData.role || 'User').trim() === 'Admin' ? 'Admin' : 'User';
   var email = String(postData.email || '').trim();
+  var groupsArr = normalizeGroupsInput_(postData.groups);
+  var groupsStr = groupsArr.join(', ');
 
   if (!username || !pin || !parsed.name) {
     return responseJSON({ status: 'error', message: 'Vui lòng nhập đầy đủ Tên đăng nhập, Mã PIN và Họ và tên!' });
@@ -1500,7 +1616,10 @@ function addUserAdmin_(ss, postData, creator) {
     sigCellVal = JSON.stringify(sigMeta);
   }
 
-  sheet.appendRow([username, pin, parsed.name, role, email, parsed.position, sigCellVal]);
+  sheet.appendRow([username, pin, parsed.name, role, email, parsed.position, sigCellVal, groupsStr]);
+  if (groupsArr.length > 0) {
+    syncUserGroupsToGroupsSheet_(ss, parsed.name, groupsArr);
+  }
   logSystem('INFO', (creator ? creator.name : 'Admin') + ' đã thêm thành viên: ' + parsed.name + ' (' + username + ')');
   return responseJSON({
     status: 'success',
@@ -1511,6 +1630,7 @@ function addUserAdmin_(ss, postData, creator) {
       position: parsed.position,
       role: role,
       email: email,
+      groups: groupsArr,
       hasSignature: !!sigMeta,
       signatureFileUrl: sigMeta ? (sigMeta.fileUrl || '') : ''
     }
@@ -1525,14 +1645,17 @@ function updateUserAdmin_(ss, postData, updater) {
   var role = String(postData.role || 'User').trim() === 'Admin' ? 'Admin' : 'User';
   var email = String(postData.email || '').trim();
   var newPin = String(postData.pin || '').trim();
+  var hasGroupsUpdate = postData.groups !== undefined;
+  var groupsArr = hasGroupsUpdate ? normalizeGroupsInput_(postData.groups) : null;
 
   if (!originalUsername || !newUsername || !parsed.name) {
     return responseJSON({ status: 'error', message: 'Thiếu thông tin Tên đăng nhập hoặc Họ tên!' });
   }
 
-  var data = sheet.getRange(1, 1, sheet.getLastRow(), Math.max(sheet.getLastColumn(), 7)).getValues();
+  var data = sheet.getRange(1, 1, sheet.getLastRow(), Math.max(sheet.getLastColumn(), 8)).getValues();
   var targetRow = -1;
   var existingSigCell = '';
+  var existingGroupsCell = '';
   var origNeedle = originalUsername.toLowerCase();
   var newNeedle = newUsername.toLowerCase();
 
@@ -1541,6 +1664,7 @@ function updateUserAdmin_(ss, postData, updater) {
     if (rowUser === origNeedle) {
       targetRow = i + 1;
       existingSigCell = data[i][6];
+      existingGroupsCell = data[i][7];
     } else if (rowUser === newNeedle) {
       return responseJSON({ status: 'error', message: 'Tên đăng nhập "' + newUsername + '" đã được dùng bởi người khác!' });
     }
@@ -1558,6 +1682,12 @@ function updateUserAdmin_(ss, postData, updater) {
   sheet.getRange(targetRow, 4).setValue(role);
   sheet.getRange(targetRow, 5).setValue(email);
   sheet.getRange(targetRow, 6).setValue(parsed.position);
+
+  var finalGroups = hasGroupsUpdate ? groupsArr : normalizeGroupsInput_(existingGroupsCell);
+  if (hasGroupsUpdate) {
+    sheet.getRange(targetRow, 8).setValue(finalGroups.join(', '));
+    syncUserGroupsToGroupsSheet_(ss, parsed.name, finalGroups);
+  }
 
   var sigMeta = parseUserSignatureCell_(existingSigCell);
   if (postData.clearSignature) {
@@ -1581,6 +1711,7 @@ function updateUserAdmin_(ss, postData, updater) {
       position: parsed.position,
       role: role,
       email: email,
+      groups: finalGroups,
       hasSignature: !!sigMeta,
       signatureFileUrl: sigMeta ? (sigMeta.fileUrl || '') : ''
     }
@@ -1723,7 +1854,7 @@ function readSheetData(sheetName) {
   var s = ss.getSheetByName(sheetName);
   if (!s || s.getLastRow() <= 1) return responseJSON({ status: 'success', data: [] });
 
-  var numCols = sheetName === SHEET_DATA ? Math.max(s.getLastColumn(), 14) : Math.max(s.getLastColumn(), 1);
+  var numCols = sheetName === SHEET_DATA ? Math.max(s.getLastColumn(), 15) : Math.max(s.getLastColumn(), 1);
   var data = s.getRange(2, 1, s.getLastRow() - 1, numCols).getValues();
 
   if (sheetName === SHEET_DATA) {
@@ -1780,10 +1911,383 @@ function kichHoatQuyenAI() {
 }
 
 // ==========================================
-// CHUAN HOA TEN NHAN VIEN (normalize_assignees)
+// UPLOAD HELPER & PHÂN NHÓM (CÁC TỔ) & PHỤ LỤC GIAO VIỆC CHUNG
+// ==========================================
+function uploadFilesToDriveFolder_(filesArr, folderName) {
+  var uploaded = [];
+  if (!Array.isArray(filesArr) || filesArr.length === 0) return uploaded;
+  var folder = getOrCreateFolder_(null, folderName || "PhuLucGiaoViec_KhoaDuoc");
+  for (var i = 0; i < filesArr.length; i++) {
+    var f = filesArr[i];
+    if (!f || !f.fileData) continue;
+    var encoded = String(f.fileData).indexOf(',') > -1 ? String(f.fileData).split(',')[1] : String(f.fileData);
+    var decoded = Utilities.base64Decode(encoded);
+    var safeName = String(f.fileName || ('TaiLieu_' + (i + 1))).trim();
+    var mime = String(f.mimeType || 'application/octet-stream').trim();
+    var blob = Utilities.newBlob(decoded, mime, safeName);
+    var created = folder.createFile(blob);
+    created.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    uploaded.push({
+      fileId: created.getId(),
+      name: safeName,
+      mimeType: mime,
+      size: Number(f.size || 0),
+      url: created.getUrl()
+    });
+  }
+  return uploaded;
+}
+
+function stripTonesGas_(text) {
+  return String(text || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function ensureGroupsSheetStructure_(ss) {
+  var sheet = ss.getSheetByName(SHEET_GROUPS);
+  var nowIso = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd'T'HH:mm:ssXXX");
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_GROUPS);
+    sheet.appendRow(GROUP_HEADERS);
+    sheet.getRange(1, 1, 1, GROUP_HEADERS.length).setFontWeight('bold');
+    for (var i = 0; i < DEFAULT_CANONICAL_GROUPS_.length; i++) {
+      var g = DEFAULT_CANONICAL_GROUPS_[i];
+      sheet.appendRow([g.id, g.name, g.leader, g.members.join(', '), g.description, nowIso]);
+    }
+    return sheet;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(GROUP_HEADERS);
+    sheet.getRange(1, 1, 1, GROUP_HEADERS.length).setFontWeight('bold');
+  }
+  if (sheet.getLastRow() === 1) {
+    for (var j = 0; j < DEFAULT_CANONICAL_GROUPS_.length; j++) {
+      var g2 = DEFAULT_CANONICAL_GROUPS_[j];
+      sheet.appendRow([g2.id, g2.name, g2.leader, g2.members.join(', '), g2.description, nowIso]);
+    }
+  }
+  return sheet;
+}
+
+function rowToGroupObj_(row) {
+  var membersStr = String(row[3] || '').trim();
+  var members = membersStr ? membersStr.split(',').map(function (s) { return splitNameAndPosition_(s).name; }).filter(Boolean) : [];
+  return {
+    id: String(row[0] || '').trim(),
+    name: String(row[1] || '').trim(),
+    leader: splitNameAndPosition_(row[2]).name,
+    members: members,
+    description: String(row[4] || '').trim(),
+    updatedAt: row[5] ? String(row[5]) : ''
+  };
+}
+
+function readGroups_(ss) {
+  var sheet = ensureGroupsSheetStructure_(ss);
+  if (sheet.getLastRow() <= 1) return responseJSON({ status: 'success', data: [] });
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, GROUP_HEADERS.length).getValues();
+  var groups = [];
+  for (var i = 0; i < values.length; i++) {
+    if (!String(values[i][1] || '').trim()) continue;
+    groups.push(rowToGroupObj_(values[i]));
+  }
+  return responseJSON({ status: 'success', data: groups });
+}
+
+function syncUserGroupsToGroupsSheet_(ss, memberName, memberGroups) {
+  var cleanName = splitNameAndPosition_(memberName).name;
+  if (!cleanName) return;
+  var sheet = ensureGroupsSheetStructure_(ss);
+  if (sheet.getLastRow() <= 1) return;
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, GROUP_HEADERS.length).getValues();
+  var wantedSet = {};
+  for (var k = 0; k < memberGroups.length; k++) {
+    wantedSet[stripTonesGas_(memberGroups[k])] = true;
+  }
+  var nowIso = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd'T'HH:mm:ssXXX");
+  for (var i = 0; i < values.length; i++) {
+    var gName = String(values[i][1] || '').trim();
+    if (!gName) continue;
+    var gKey = stripTonesGas_(gName);
+    var curMembers = String(values[i][3] || '').split(',').map(function (s) { return splitNameAndPosition_(s).name; }).filter(Boolean);
+    var hasMember = curMembers.some(function (m) { return m.toLowerCase() === cleanName.toLowerCase(); });
+    var shouldHave = !!wantedSet[gKey];
+    if (shouldHave && !hasMember) {
+      curMembers.push(cleanName);
+      sheet.getRange(i + 2, 4).setValue(curMembers.join(', '));
+      sheet.getRange(i + 2, 6).setValue(nowIso);
+    } else if (!shouldHave && hasMember) {
+      var filtered = curMembers.filter(function (m) { return m.toLowerCase() !== cleanName.toLowerCase(); });
+      sheet.getRange(i + 2, 4).setValue(filtered.join(', '));
+      sheet.getRange(i + 2, 6).setValue(nowIso);
+    }
+  }
+}
+
+function syncGroupMembersToUsers_(ss, groupName, oldGroupName, memberNames) {
+  var userSheet = ensureUsersSheetStructure_(ss);
+  if (userSheet.getLastRow() <= 1) return;
+  var values = userSheet.getRange(2, 1, userSheet.getLastRow() - 1, Math.max(userSheet.getLastColumn(), 8)).getValues();
+  var targetSet = {};
+  for (var m = 0; m < memberNames.length; m++) {
+    var mn = splitNameAndPosition_(memberNames[m]).name.toLowerCase();
+    if (mn) targetSet[mn] = true;
+  }
+  var oldKey = oldGroupName ? stripTonesGas_(oldGroupName) : '';
+  var newKey = stripTonesGas_(groupName);
+
+  for (var i = 0; i < values.length; i++) {
+    var uName = splitNameAndPosition_(values[i][2], values[i][5]).name.toLowerCase();
+    if (!uName) continue;
+    var curGroups = normalizeGroupsInput_(values[i][7]);
+    var nextGroups = [];
+    for (var g = 0; g < curGroups.length; g++) {
+      var gk = stripTonesGas_(curGroups[g]);
+      if (gk === newKey || (oldKey && gk === oldKey)) continue;
+      nextGroups.push(curGroups[g]);
+    }
+    if (targetSet[uName]) {
+      nextGroups.push(groupName);
+    }
+    var nextStr = nextGroups.join(', ');
+    if (nextStr !== String(values[i][7] || '').trim()) {
+      userSheet.getRange(i + 2, 8).setValue(nextStr);
+    }
+  }
+}
+
+function saveGroupAdmin_(ss, postData, editor) {
+  var sheet = ensureGroupsSheetStructure_(ss);
+  var id = String(postData.id || '').trim();
+  var name = String(postData.name || '').replace(/\s+/g, ' ').trim();
+  var leader = splitNameAndPosition_(postData.leader || '').name;
+  var rawMembers = Array.isArray(postData.members)
+    ? postData.members
+    : String(postData.members || '').split(/[,;\n]+/);
+  var members = [];
+  var seenM = {};
+  if (leader) {
+    members.push(leader);
+    seenM[leader.toLowerCase()] = true;
+  }
+  for (var i = 0; i < rawMembers.length; i++) {
+    var mName = splitNameAndPosition_(rawMembers[i]).name;
+    if (mName && !seenM[mName.toLowerCase()]) {
+      seenM[mName.toLowerCase()] = true;
+      members.push(mName);
+    }
+  }
+  var description = String(postData.description || '').trim();
+  if (!name) return responseJSON({ status: 'error', message: 'Vui lòng nhập tên tổ!' });
+
+  var nowIso = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd'T'HH:mm:ssXXX");
+  var values = sheet.getLastRow() > 1 ? sheet.getRange(2, 1, sheet.getLastRow() - 1, GROUP_HEADERS.length).getValues() : [];
+  var targetRow = -1;
+  var oldName = '';
+  var newKey = stripTonesGas_(name);
+
+  for (var r = 0; r < values.length; r++) {
+    var rowId = String(values[r][0] || '').trim();
+    var rowName = String(values[r][1] || '').trim();
+    if (id && rowId === id) {
+      targetRow = r + 2;
+      oldName = rowName;
+    } else if (stripTonesGas_(rowName) === newKey) {
+      return responseJSON({ status: 'error', message: 'Tổ "' + name + '" đã tồn tại!' });
+    }
+  }
+
+  if (targetRow >= 2) {
+    sheet.getRange(targetRow, 2, 1, 5).setValues([[name, leader, members.join(', '), description, nowIso]]);
+    // Nếu đổi tên tổ thì cập nhật đồng bộ tên tổ trên bảng Tasks
+    if (oldName && stripTonesGas_(oldName) !== newKey) {
+      var taskSheet = ss.getSheetByName(SHEET_DATA);
+      if (taskSheet && taskSheet.getLastRow() > 1) {
+        var tVals = taskSheet.getRange(2, 12, taskSheet.getLastRow() - 1, 1).getValues();
+        for (var ti = 0; ti < tVals.length; ti++) {
+          if (stripTonesGas_(tVals[ti][0]) === stripTonesGas_(oldName)) {
+            taskSheet.getRange(ti + 2, 12).setValue(name);
+          }
+        }
+      }
+    }
+  } else {
+    id = 'GRP-' + Utilities.getUuid().slice(0, 6).toUpperCase();
+    sheet.appendRow([id, name, leader, members.join(', '), description, nowIso]);
+  }
+
+  syncGroupMembersToUsers_(ss, name, oldName, members);
+  logSystem('INFO', (editor ? editor.name : 'Admin') + ' đã lưu tổ: ' + name + ' (' + members.length + ' thành viên)');
+
+  return responseJSON({
+    status: 'success',
+    message: 'Đã lưu phân nhóm "' + name + '"!',
+    group: { id: id, name: name, leader: leader, members: members, description: description, updatedAt: nowIso }
+  });
+}
+
+function deleteGroupAdmin_(ss, postData, deleter) {
+  var sheet = ensureGroupsSheetStructure_(ss);
+  var id = String(postData.id || '').trim();
+  if (!id) return responseJSON({ status: 'error', message: 'Thiếu mã tổ cần xóa!' });
+  var rowNum = findRowById_(sheet, id);
+  if (rowNum < 2) return responseJSON({ status: 'error', message: 'Không tìm thấy tổ cần xóa!' });
+  var oldName = String(sheet.getRange(rowNum, 2).getValue() || '').trim();
+  sheet.deleteRow(rowNum);
+  if (oldName) {
+    syncGroupMembersToUsers_(ss, oldName, oldName, []);
+  }
+  logSystem('INFO', (deleter ? deleter.name : 'Admin') + ' đã xóa tổ: ' + oldName);
+  return responseJSON({ status: 'success', message: 'Đã xóa tổ "' + oldName + '"!' });
+}
+
+function ensureAppendicesSheetStructure_(ss) {
+  var sheet = ss.getSheetByName(SHEET_APPENDICES);
+  if (!sheet) {
+    sheet = ss.insertSheet(SHEET_APPENDICES);
+    sheet.appendRow(APPENDIX_HEADERS);
+    sheet.getRange(1, 1, 1, APPENDIX_HEADERS.length).setFontWeight('bold');
+    return sheet;
+  }
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(APPENDIX_HEADERS);
+    sheet.getRange(1, 1, 1, APPENDIX_HEADERS.length).setFontWeight('bold');
+  }
+  return sheet;
+}
+
+function rowToAppendixObj_(row) {
+  var groupsRaw = String(row[2] || '').trim();
+  var targetGroups = groupsRaw ? groupsRaw.split(',').map(function (s) { return s.trim(); }).filter(Boolean) : [];
+  var files = parseJsonSafe_(row[6], []);
+  return {
+    id: String(row[0] || '').trim(),
+    title: String(row[1] || '').trim(),
+    targetGroups: targetGroups,
+    dueDate: row[3] ? toIsoDateString_(row[3]) : '',
+    status: String(row[4] || 'Active').trim(),
+    description: String(row[5] || ''),
+    files: Array.isArray(files) ? files : [],
+    createdBy: String(row[7] || '').trim(),
+    createdAt: row[8] ? String(row[8]) : '',
+    updatedAt: row[9] ? String(row[9]) : ''
+  };
+}
+
+function readAppendices_(ss) {
+  var sheet = ensureAppendicesSheetStructure_(ss);
+  if (sheet.getLastRow() <= 1) return responseJSON({ status: 'success', data: [] });
+  var values = sheet.getRange(2, 1, sheet.getLastRow() - 1, APPENDIX_HEADERS.length).getValues();
+  var list = [];
+  for (var i = 0; i < values.length; i++) {
+    if (!String(values[i][0] || '').trim() && !String(values[i][1] || '').trim()) continue;
+    list.push(rowToAppendixObj_(values[i]));
+  }
+  list.sort(function (a, b) {
+    return String(b.updatedAt || b.createdAt || '').localeCompare(String(a.updatedAt || a.createdAt || ''));
+  });
+  return responseJSON({ status: 'success', data: list });
+}
+
+function saveAppendixAdmin_(ss, postData, editor) {
+  var sheet = ensureAppendicesSheetStructure_(ss);
+  var id = String(postData.id || '').trim();
+  var title = String(postData.title || '').trim();
+  if (!title) return responseJSON({ status: 'error', message: 'Vui lòng nhập tiêu đề phụ lục giao việc!' });
+
+  var targetGroups = normalizeGroupsInput_(postData.targetGroups);
+  if (targetGroups.length === 0) targetGroups = ['Toàn khoa (Các tổ chung)'];
+  var dueDate = postData.dueDate ? toIsoDateString_(postData.dueDate) : '';
+  var status = String(postData.status || 'Active').trim();
+  var description = String(postData.description || '');
+  var keptFiles = Array.isArray(postData.existingFiles) ? postData.existingFiles : [];
+  var uploadedFiles = uploadFilesToDriveFolder_(postData.files, "PhuLucGiaoViec_KhoaDuoc");
+  var mergedFiles = keptFiles.concat(uploadedFiles);
+
+  var nowIso = Utilities.formatDate(new Date(), "GMT+7", "yyyy-MM-dd'T'HH:mm:ssXXX");
+  var editorName = editor ? editor.name : 'Admin';
+  var rowNum = id ? findRowById_(sheet, id) : -1;
+
+  if (rowNum >= 2) {
+    var prevCreatedBy = sheet.getRange(rowNum, 8).getValue() || editorName;
+    var prevCreatedAt = sheet.getRange(rowNum, 9).getValue() || nowIso;
+    sheet.getRange(rowNum, 2, 1, 9).setValues([[
+      title,
+      targetGroups.join(', '),
+      dueDate,
+      status,
+      description,
+      JSON.stringify(mergedFiles),
+      prevCreatedBy,
+      prevCreatedAt,
+      nowIso
+    ]]);
+  } else {
+    id = 'PL-' + Utilities.formatDate(new Date(), "GMT+7", "yyyyMMdd") + '-' + Utilities.getUuid().slice(0, 4).toUpperCase();
+    sheet.appendRow([
+      id,
+      title,
+      targetGroups.join(', '),
+      dueDate,
+      status,
+      description,
+      JSON.stringify(mergedFiles),
+      editorName,
+      nowIso,
+      nowIso
+    ]);
+  }
+
+  logSystem('INFO', editorName + ' đã lưu phụ lục giao việc chung: ' + title + ' (' + mergedFiles.length + ' file)');
+  return responseJSON({
+    status: 'success',
+    message: 'Đã lưu phụ lục giao việc "' + title + '"' + (uploadedFiles.length > 0 ? (' và tải lên ' + uploadedFiles.length + ' file!') : '!'),
+    appendix: {
+      id: id,
+      title: title,
+      targetGroups: targetGroups,
+      dueDate: dueDate,
+      status: status,
+      description: description,
+      files: mergedFiles,
+      createdBy: editorName,
+      updatedAt: nowIso
+    }
+  });
+}
+
+function deleteAppendixAdmin_(ss, postData, deleter) {
+  var sheet = ensureAppendicesSheetStructure_(ss);
+  var id = String(postData.id || '').trim();
+  if (!id) return responseJSON({ status: 'error', message: 'Thiếu mã phụ lục cần xóa!' });
+  var rowNum = findRowById_(sheet, id);
+  if (rowNum < 2) return responseJSON({ status: 'error', message: 'Không tìm thấy phụ lục cần xóa!' });
+  var existingTitle = String(sheet.getRange(rowNum, 2).getValue() || id);
+  var existingFiles = parseJsonSafe_(sheet.getRange(rowNum, 7).getValue(), []);
+  if (Array.isArray(existingFiles)) {
+    for (var i = 0; i < existingFiles.length; i++) {
+      if (existingFiles[i] && existingFiles[i].fileId) {
+        try { DriveApp.getFileById(existingFiles[i].fileId).setTrashed(true); } catch (e) { }
+      }
+    }
+  }
+  sheet.deleteRow(rowNum);
+  logSystem('INFO', (deleter ? deleter.name : 'Admin') + ' đã xóa phụ lục giao việc: ' + existingTitle);
+  return responseJSON({ status: 'success', message: 'Đã xóa phụ lục "' + existingTitle + '"!' });
+}
+
+// ==========================================
+// CHUAN HOA TEN NHAN VIEN & TEN TO (normalize_assignees)
 // ==========================================
 function normalizeAllAssignees_(ss) {
-  var staffSheet = ss.getSheetByName(SHEET_STAFF);
+  var staffSheet = ensureUsersSheetStructure_(ss);
+  var groupSheet = ensureGroupsSheetStructure_(ss);
   var taskSheet  = ss.getSheetByName(SHEET_DATA);
   if (!staffSheet || !taskSheet || taskSheet.getLastRow() <= 1) return 'Khong co du lieu.';
 
@@ -1792,6 +2296,13 @@ function normalizeAllAssignees_(ss) {
   for (var i = 1; i < staffData.length; i++) {
     var parsedStaff = splitNameAndPosition_(staffData[i][2], staffData[i][5]);
     if (parsedStaff.name) canonicalNames.push(parsedStaff.name);
+  }
+
+  var groupData = groupSheet.getDataRange().getValues();
+  var canonicalGroups = [];
+  for (var gi = 1; gi < groupData.length; gi++) {
+    var gn = String(groupData[gi][1] || '').trim();
+    if (gn) canonicalGroups.push(gn);
   }
 
   function normalizeName(raw) {
@@ -1805,8 +2316,39 @@ function normalizeAllAssignees_(ss) {
     return baseRaw;
   }
 
+  function normalizeGroup(raw) {
+    var cleaned = String(raw || '').replace(/\s+/g, ' ').trim();
+    if (!cleaned) return '';
+    var needle = stripTonesGas_(cleaned);
+    if (needle === 'toan khoa' || needle === 'toan khoa (cac to chung)' || needle === 'cac to chung') {
+      return 'Toàn khoa (Các tổ chung)';
+    }
+    for (var k = 0; k < canonicalGroups.length; k++) {
+      if (stripTonesGas_(canonicalGroups[k]) === needle) return canonicalGroups[k];
+    }
+    var aliases = [
+      { test: function (s) { return s.indexOf('thong ke') > -1 && s.indexOf('nghiep vu') > -1; }, target: 'Tổ Thống kê và nghiệp vụ dược' },
+      { test: function (s) { return s === 'kho' || s === 'to kho' || s === 'to kho duoc'; }, target: 'Tổ kho' },
+      { test: function (s) { return s.indexOf('duoc lam sang') > -1 || s === 'to dls'; }, target: 'Tổ Dược lâm sàng' },
+      { test: function (s) { return s.indexOf('trang thiet bi') > -1 || s.indexOf('thiet bi') > -1 || s === 'to ttb'; }, target: 'Tổ Trang thiết bị' },
+      { test: function (s) { return s.indexOf('truyen thong') > -1; }, target: 'Tổ Truyền thông' },
+      { test: function (s) { return s === '5s' || s === 'to 5s'; }, target: 'Tổ 5S' },
+      { test: function (s) { return s.indexOf('cung ung') > -1; }, target: 'Tổ Cung ứng' }
+    ];
+    for (var a = 0; a < aliases.length; a++) {
+      if (aliases[a].test(needle)) {
+        for (var c2 = 0; c2 < canonicalGroups.length; c2++) {
+          if (stripTonesGas_(canonicalGroups[c2]) === stripTonesGas_(aliases[a].target)) return canonicalGroups[c2];
+        }
+        return aliases[a].target;
+      }
+    }
+    return cleaned;
+  }
+
   var taskData = taskSheet.getDataRange().getValues();
-  var changedRows = 0;
+  var changedAssignees = 0;
+  var changedGroups = 0;
 
   for (var row = 1; row < taskData.length; row++) {
     var rawAssignee = String(taskData[row][7] || '');
@@ -1816,12 +2358,18 @@ function normalizeAllAssignees_(ss) {
 
     if (newVal !== rawAssignee.trim()) {
       taskSheet.getRange(row + 1, 8).setValue(newVal);
-      changedRows++;
-      logSystem('NORMALIZE', 'Row ' + (row + 1) + ': "' + rawAssignee.trim() + '" -> "' + newVal + '"');
+      changedAssignees++;
+    }
+
+    var rawGroup = String(taskData[row][11] || '');
+    var normGroup = normalizeGroup(rawGroup);
+    if (normGroup && normGroup !== rawGroup.trim()) {
+      taskSheet.getRange(row + 1, 12).setValue(normGroup);
+      changedGroups++;
     }
   }
 
-  return 'Da chuan hoa ' + changedRows + ' dong / ' + (taskData.length - 1) + ' cong viec.';
+  return 'Đã chuẩn hóa ' + changedAssignees + ' dòng nhân sự và ' + changedGroups + ' dòng tên tổ / ' + (taskData.length - 1) + ' công việc.';
 }
 
 function chuanHoaTenNhanVien() {

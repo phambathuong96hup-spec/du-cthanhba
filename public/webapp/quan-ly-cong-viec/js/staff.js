@@ -13,7 +13,64 @@ let staffModalSignatureState = {
 function refreshAllStaffDropdowns() {
     if (typeof populateFilters === 'function') populateFilters();
     if (typeof populateFilter === 'function') populateFilter();
+    if (typeof populateGroupSelect === 'function') populateGroupSelect();
     if (typeof populateAssigneeCheckboxes === 'function') populateAssigneeCheckboxes();
+    if (typeof populateAppendixGroupFilter === 'function') populateAppendixGroupFilter();
+    populateStaffGroupFilter();
+}
+
+async function loadGroupsDirectory(silent = true) {
+    try {
+        const res = await apiFetch('read_groups', {});
+        const validGroups = Array.isArray(res?.data)
+            ? res.data.filter(item => item && typeof item === 'object' && !Array.isArray(item) && item.name)
+            : [];
+        if (res?.status === 'success' && validGroups.length > 0) {
+            if (typeof syncGroupsDirectory === 'function') {
+                syncGroupsDirectory(validGroups);
+                refreshAllStaffDropdowns();
+            }
+        } else if (res?.message === 'Action not found' && !silent) {
+            showToast('Apps Script chưa cập nhật chức năng Phân nhóm (Các tổ). Đang hiển thị danh mục tổ chuẩn mặc định.', 'warning');
+        }
+    } catch (err) {
+        if (!silent) showToast('Lỗi tải danh mục tổ: ' + err.message, 'danger');
+    }
+    renderGroupsGrid();
+    updateStaffSubtabCounts();
+}
+
+function updateStaffSubtabCounts() {
+    const mEl = document.getElementById('staffSubtabMemberCount');
+    const gEl = document.getElementById('staffSubtabGroupCount');
+    if (mEl) mEl.textContent = String(globalStaffUsers.length || (typeof ALL_STAFF !== 'undefined' ? ALL_STAFF.length : 0));
+    if (gEl) gEl.textContent = String(typeof GROUPS_DIRECTORY !== 'undefined' ? GROUPS_DIRECTORY.length : 0);
+}
+
+function switchStaffSubtab(tab) {
+    const isGroups = tab === 'groups';
+    document.getElementById('staffMembersPane')?.classList.toggle('d-none', isGroups);
+    document.getElementById('staffGroupsPane')?.classList.toggle('d-none', !isGroups);
+    document.getElementById('btnSubtabMembers')?.classList.toggle('active', !isGroups);
+    document.getElementById('btnSubtabGroups')?.classList.toggle('active', isGroups);
+    if (isGroups) {
+        renderGroupsGrid();
+    }
+}
+
+function populateStaffGroupFilter() {
+    const sel = document.getElementById('staffGroupFilter');
+    if (!sel) return;
+    const prev = sel.value;
+    const groups = typeof GROUP_LIST !== 'undefined' ? GROUP_LIST : [];
+    sel.innerHTML = '<option value="">Tất cả các tổ</option><option value="__UNASSIGNED__">Chưa phân tổ</option>';
+    groups.forEach(g => {
+        const opt = document.createElement('option');
+        opt.value = g;
+        opt.textContent = g;
+        sel.appendChild(opt);
+    });
+    if (prev) sel.value = prev;
 }
 
 async function loadStaffDirectory(silent = true) {
@@ -76,7 +133,9 @@ async function loadStaffManagement(silent = false) {
             syncStaffDirectory(globalStaffUsers);
             refreshAllStaffDropdowns();
         }
+        await loadGroupsDirectory(true);
         renderStaffTable();
+        updateStaffSubtabCounts();
     } catch (err) {
         if (!silent) showToast('Lỗi tải danh sách nhân sự: ' + err.message, 'danger');
     }
@@ -85,10 +144,16 @@ async function loadStaffManagement(silent = false) {
 function getFilteredStaffUsers() {
     const search = (document.getElementById('staffSearchInput')?.value || '').trim().toLowerCase();
     const roleFilter = document.getElementById('staffRoleFilter')?.value || '';
+    const groupFilter = document.getElementById('staffGroupFilter')?.value || '';
     return (globalStaffUsers || []).filter(u => {
         if (roleFilter && String(u.role) !== roleFilter) return false;
+        const userGroups = typeof getStaffGroups === 'function'
+            ? getStaffGroups(u.name)
+            : (Array.isArray(u.groups) ? u.groups : []);
+        if (groupFilter === '__UNASSIGNED__' && userGroups.length > 0) return false;
+        if (groupFilter && groupFilter !== '__UNASSIGNED__' && !userGroups.includes(groupFilter)) return false;
         if (search) {
-            const hay = [u.username, u.name, u.position, u.email, u.role].join(' ').toLowerCase();
+            const hay = [u.username, u.name, u.position, u.email, u.role, userGroups.join(' ')].join(' ').toLowerCase();
             if (!hay.includes(search)) return false;
         }
         return true;
@@ -112,10 +177,11 @@ function renderStaffTable() {
 
     const tbody = document.getElementById('staffBody');
     if (!tbody) return;
+    updateStaffSubtabCounts();
 
     const rows = getFilteredStaffUsers();
     if (rows.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="8" class="text-center text-muted py-5">
+        tbody.innerHTML = `<tr><td colspan="9" class="text-center text-muted py-5">
             <i class="bi bi-people fs-1 d-block mb-2 opacity-25"></i>Chưa có thành viên nào</td></tr>`;
         return;
     }
@@ -150,11 +216,19 @@ function renderStaffTable() {
             }
         }
 
+        const userGroups = typeof getStaffGroups === 'function'
+            ? getStaffGroups(u.name)
+            : (Array.isArray(u.groups) ? u.groups : []);
+        const groupsHtml = userGroups.length > 0
+            ? userGroups.map(g => `<span class="staff-group-pill">${escFn(g)}</span>`).join('')
+            : '<span class="text-muted small">Chưa phân tổ</span>';
+
         return `<tr class="fade-in" style="animation-delay:${idx * 20}ms">
             <td class="fw-bold text-center" style="color:var(--text-light)">${idx + 1}</td>
             <td><code>${escFn(u.username)}</code>${isSelf ? ' <span class="badge bg-info text-dark ms-1">Bạn</span>' : ''}</td>
             <td class="fw-semibold">${escFn(u.name)}</td>
             <td>${u.position ? `<span class="badge bg-light text-dark border">${escFn(u.position)}</span>` : '<span class="text-muted small">—</span>'}</td>
+            <td>${groupsHtml}</td>
             <td>${roleBadge}</td>
             <td class="small text-muted">${escFn(u.email || '—')}</td>
             <td>${sigCellHtml}</td>
@@ -250,6 +324,20 @@ function clearStaffModalSignature() {
     renderStaffModalSignaturePreview();
 }
 
+function populateStaffGroupCheckboxes(selectedGroups = []) {
+    const wrap = document.getElementById('staffGroupsCheckboxes');
+    if (!wrap) return;
+    const groups = typeof GROUP_LIST !== 'undefined' ? GROUP_LIST : [];
+    const normSel = selectedGroups.map(g => (typeof normalizeGroupName === 'function' ? normalizeGroupName(g) : g));
+    wrap.innerHTML = groups.map((g, idx) => {
+        const checked = normSel.includes(g) ? 'checked' : '';
+        return `<label class="group-chip-option" for="staffGrpChk_${idx}">
+            <input type="checkbox" class="form-check-input m-0" id="staffGrpChk_${idx}" value="${escapeAttr(g)}" ${checked}>
+            <span>${escapeHtml(g)}</span>
+        </label>`;
+    }).join('');
+}
+
 function openStaffModal(username = null) {
     if (!currentUser || typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) {
         return showToast('⛔ Chỉ Admin mới có quyền quản lý thành viên!', 'warning');
@@ -288,6 +376,8 @@ function openStaffModal(username = null) {
             clearSignature: false,
             rawImage: null,
         };
+        const currentGroups = typeof getStaffGroups === 'function' ? getStaffGroups(user.name) : (user.groups || []);
+        populateStaffGroupCheckboxes(currentGroups);
     } else {
         if (label) label.textContent = 'Thêm thành viên mới';
         if (origInput) origInput.value = '';
@@ -304,11 +394,12 @@ function openStaffModal(username = null) {
             clearSignature: false,
             rawImage: null,
         };
+        populateStaffGroupCheckboxes([]);
     }
 
     toggleStaffSignatureField();
     renderStaffModalSignaturePreview();
-    new bootstrap.Modal(document.getElementById('staffModal')).show();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('staffModal')).show();
 }
 
 async function submitStaffMember(btn) {
@@ -336,6 +427,8 @@ async function submitStaffMember(btn) {
         return showToast('Vui lòng nhập Mã PIN cho thành viên mới!', 'warning');
     }
 
+    const selectedGroups = [...document.querySelectorAll('#staffGroupsCheckboxes input[type="checkbox"]:checked')].map(el => el.value);
+
     if (btn && typeof setBtnLoading === 'function') setBtnLoading(btn, true);
     try {
         const action = originalUsername ? 'update_user' : 'add_user';
@@ -348,6 +441,7 @@ async function submitStaffMember(btn) {
             position,
             role,
             email,
+            groups: selectedGroups,
         };
         if (role === 'Admin' && staffModalSignatureState.dataUrl) {
             payload.signatureDataUrl = staffModalSignatureState.dataUrl;
@@ -412,21 +506,214 @@ async function deleteStaffMember(username, name) {
     }
 }
 
+/* ═══════════════════════════════════════════
+   ADMIN GROUP MANAGEMENT (PHÂN NHÓM CÁC TỔ)
+   ═══════════════════════════════════════════ */
+function renderGroupsGrid() {
+    const container = document.getElementById('groupsGridContainer');
+    if (!container) return;
+    const search = (document.getElementById('groupSearchInput')?.value || '').trim().toLowerCase();
+    const groups = (typeof GROUPS_DIRECTORY !== 'undefined' ? GROUPS_DIRECTORY : []).filter(g => {
+        if (!search) return true;
+        const members = typeof getGroupMembers === 'function' ? getGroupMembers(g.name) : (g.members || []);
+        const hay = [g.name, g.leader, g.description, members.join(' ')].join(' ').toLowerCase();
+        return hay.includes(search);
+    });
+
+    if (groups.length === 0) {
+        container.innerHTML = `<div class="card-modern p-5 text-center text-muted" style="grid-column:1/-1">
+            <i class="bi bi-diagram-3 fs-1 d-block mb-2 opacity-25"></i>Chưa có tổ nào khớp tìm kiếm</div>`;
+        return;
+    }
+
+    container.innerHTML = groups.map((g, idx) => {
+        const members = typeof getGroupMembers === 'function' ? getGroupMembers(g.name) : (g.members || []);
+        const memberHtml = members.length > 0
+            ? members.map(m => {
+                const isLeader = g.leader && m.toLowerCase() === g.leader.toLowerCase();
+                return `<span class="group-member-chip ${isLeader ? 'is-leader' : ''}">
+                    ${isLeader ? '<i class="bi bi-star-fill"></i>' : '<i class="bi bi-person"></i>'}
+                    ${escapeHtml(m)}
+                </span>`;
+            }).join('')
+            : '<span class="text-muted small fst-italic">Chưa phân công thành viên</span>';
+
+        return `<article class="group-card fade-in" style="animation-delay:${idx * 25}ms">
+            <div class="group-card-head">
+                <div class="group-card-title">
+                    <span class="group-card-icon"><i class="bi bi-diagram-3-fill"></i></span>
+                    <div>
+                        <div>${escapeHtml(g.name)}</div>
+                        <div class="text-muted fw-normal" style="font-size:0.74rem">${members.length} thành viên${g.leader ? ` · Tổ trưởng: ${escapeHtml(g.leader)}` : ''}</div>
+                    </div>
+                </div>
+                <div class="d-inline-flex gap-1">
+                    <button type="button" class="btn btn-sm btn-outline-primary" title="Sửa tổ &amp; phân thành viên" onclick="openGroupModal(${jsArg(g.id)})">
+                        <i class="bi bi-pencil-square"></i>
+                    </button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" title="Xóa tổ" onclick="deleteGroup(${jsArg(g.id)}, ${jsArg(g.name)})">
+                        <i class="bi bi-trash3"></i>
+                    </button>
+                </div>
+            </div>
+            ${g.description ? `<div class="small text-muted">${escapeHtml(g.description)}</div>` : ''}
+            <div class="group-member-chips">${memberHtml}</div>
+        </article>`;
+    }).join('');
+}
+
+function updateGroupMemberSelectedCount() {
+    const count = document.querySelectorAll('#groupMembersCheckboxes input[type="checkbox"]:checked').length;
+    const el = document.getElementById('groupMemberSelectedCount');
+    if (el) el.textContent = String(count);
+}
+
+function toggleAllGroupMemberCheckboxes(checked) {
+    document.querySelectorAll('#groupMembersCheckboxes input[type="checkbox"]').forEach(chk => {
+        chk.checked = !!checked;
+    });
+    updateGroupMemberSelectedCount();
+}
+
+function openGroupModal(groupId = null) {
+    if (!currentUser || typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) {
+        return showToast('⛔ Chỉ Admin mới có quyền phân nhóm (các tổ)!', 'warning');
+    }
+    const form = document.getElementById('groupForm');
+    form?.reset();
+
+    const grp = groupId && typeof GROUPS_DIRECTORY !== 'undefined'
+        ? GROUPS_DIRECTORY.find(g => String(g.id) === String(groupId))
+        : null;
+
+    const label = document.getElementById('groupModalLabel');
+    const editId = document.getElementById('groupEditId');
+    const nameInput = document.getElementById('groupNameInput');
+    const leaderSelect = document.getElementById('groupLeaderSelect');
+    const descInput = document.getElementById('groupDescInput');
+    const membersWrap = document.getElementById('groupMembersCheckboxes');
+
+    const staffList = [...new Set(typeof ALL_STAFF !== 'undefined' ? ALL_STAFF : [])].sort((a, b) => a.localeCompare(b, 'vi'));
+    if (leaderSelect) {
+        leaderSelect.innerHTML = '<option value="">-- Chưa chọn tổ trưởng --</option>' +
+            staffList.map(name => `<option value="${escapeAttr(name)}">${escapeHtml(name)}</option>`).join('');
+    }
+
+    const currentMembers = grp
+        ? (typeof getGroupMembers === 'function' ? getGroupMembers(grp.name) : (grp.members || []))
+        : [];
+    const normSet = new Set(currentMembers.map(m => m.toLowerCase()));
+
+    if (membersWrap) {
+        membersWrap.innerHTML = staffList.map((name, idx) => {
+            const pos = typeof getStaffPosition === 'function' ? getStaffPosition(name) : '';
+            const checked = normSet.has(name.toLowerCase()) ? 'checked' : '';
+            return `<label class="group-member-option" for="grpMemChk_${idx}">
+                <input type="checkbox" class="form-check-input m-0" id="grpMemChk_${idx}" value="${escapeAttr(name)}" ${checked} onchange="updateGroupMemberSelectedCount()">
+                <div class="min-w-0">
+                    <div class="fw-semibold text-truncate">${escapeHtml(name)}</div>
+                    ${pos ? `<div class="text-muted" style="font-size:0.7rem">${escapeHtml(pos)}</div>` : ''}
+                </div>
+            </label>`;
+        }).join('');
+    }
+
+    if (grp) {
+        if (label) label.textContent = `Phân nhóm: ${grp.name}`;
+        if (editId) editId.value = grp.id || '';
+        if (nameInput) nameInput.value = grp.name || '';
+        if (leaderSelect) leaderSelect.value = grp.leader || '';
+        if (descInput) descInput.value = grp.description || '';
+    } else {
+        if (label) label.textContent = 'Tạo tổ mới & phân công thành viên';
+        if (editId) editId.value = '';
+    }
+
+    updateGroupMemberSelectedCount();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('groupModal')).show();
+}
+
+async function submitGroupForm(btn) {
+    if (!currentUser || typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) {
+        return showToast('⛔ Chỉ Admin mới có quyền phân nhóm!', 'warning');
+    }
+    const id = (document.getElementById('groupEditId')?.value || '').trim();
+    const name = (document.getElementById('groupNameInput')?.value || '').trim();
+    const leader = (document.getElementById('groupLeaderSelect')?.value || '').trim();
+    const description = (document.getElementById('groupDescInput')?.value || '').trim();
+    const members = [...document.querySelectorAll('#groupMembersCheckboxes input[type="checkbox"]:checked')].map(el => el.value);
+    if (leader && !members.includes(leader)) members.unshift(leader);
+
+    if (!name) return showToast('Vui lòng nhập tên tổ!', 'warning');
+
+    if (btn && typeof setBtnLoading === 'function') setBtnLoading(btn, true);
+    try {
+        const res = await apiFetch('save_group', {
+            ...getAuthPayload(),
+            id,
+            name,
+            leader,
+            members,
+            description,
+        });
+        if (res?.message === 'Action not found') {
+            throw new Error('Backend Apps Script chưa cập nhật chức năng Phân nhóm (Các tổ). Vui lòng dán gas/GAS_Code.gs mới và Deploy lại Web App.');
+        }
+        if (res?.status === 'error') throw new Error(res.message || 'Không thể lưu tổ');
+
+        showToast(res.message || `Đã lưu tổ "${name}"!`, 'success');
+        bootstrap.Modal.getInstance(document.getElementById('groupModal'))?.hide();
+        await loadGroupsDirectory(true);
+        await loadStaffManagement(true);
+        await loadStaffDirectory(true);
+    } catch (err) {
+        showToast('Lỗi: ' + err.message, 'danger');
+    } finally {
+        if (btn && typeof setBtnLoading === 'function') {
+            setBtnLoading(btn, false, '<i class="bi bi-save me-1"></i>Lưu phân nhóm');
+        }
+    }
+}
+
+async function deleteGroup(id, name) {
+    if (!currentUser || typeof isAdminUser !== 'function' || !isAdminUser(currentUser)) {
+        return showToast('⛔ Chỉ Admin mới có quyền xóa tổ!', 'warning');
+    }
+    const ok = typeof appConfirm === 'function'
+        ? await appConfirm(`Bạn chắc chắn muốn xóa "${name}"?\nCác công việc cũ vẫn giữ nguyên lịch sử, thành viên sẽ được gỡ khỏi tổ này.`, { title: 'Xóa tổ', confirmText: 'Xóa tổ', variant: 'danger' })
+        : confirm(`Xóa tổ "${name}"?`);
+    if (!ok) return;
+
+    try {
+        const res = await apiFetch('delete_group', { ...getAuthPayload(), id });
+        if (res?.status === 'error') throw new Error(res.message || 'Không thể xóa tổ');
+        showToast(res.message || `Đã xóa tổ "${name}"!`, 'success');
+        await loadGroupsDirectory(true);
+        await loadStaffManagement(true);
+    } catch (err) {
+        showToast('Lỗi: ' + err.message, 'danger');
+    }
+}
+
 function exportStaffSection(format) {
     const list = getFilteredStaffUsers();
     const stamp = new Date().toISOString().slice(0, 10);
-    const headers = ['STT', 'Tên đăng nhập', 'Họ và tên', 'Chức vụ', 'Vai trò', 'Email', 'Chữ ký'];
-    const rows = list.map((u, idx) => [
-        idx + 1,
-        u.username || '',
-        u.name || '',
-        u.position || '',
-        u.role === 'Admin' ? 'Admin' : 'Thành viên',
-        u.email || '',
-        u.role === 'Admin'
-            ? ((u.hasSignature || u.signatureDataUrl || u.signatureFileUrl) ? 'Đã cài chữ ký' : 'Chưa cài')
-            : '—'
-    ]);
+    const headers = ['STT', 'Tên đăng nhập', 'Họ và tên', 'Chức vụ', 'Tổ trực thuộc', 'Vai trò', 'Email', 'Chữ ký'];
+    const rows = list.map((u, idx) => {
+        const userGroups = typeof getStaffGroups === 'function' ? getStaffGroups(u.name) : (u.groups || []);
+        return [
+            idx + 1,
+            u.username || '',
+            u.name || '',
+            u.position || '',
+            userGroups.join(', '),
+            u.role === 'Admin' ? 'Admin' : 'Thành viên',
+            u.email || '',
+            u.role === 'Admin'
+                ? ((u.hasSignature || u.signatureDataUrl || u.signatureFileUrl) ? 'Đã cài chữ ký' : 'Chưa cài')
+                : '—'
+        ];
+    });
 
     if (format === 'xlsx') {
         return exportXlsxSheets(`DanhSachNhanSu_${stamp}.xlsx`, [

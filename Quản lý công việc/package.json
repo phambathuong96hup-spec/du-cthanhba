@@ -8,7 +8,7 @@
     "dev": "node scripts/dev-server.mjs",
     "check": "node scripts/check.mjs",
     "lint": "node scripts/check.mjs",
-    "test": "node tests/filters.test.mjs && node tests/review-fixes.test.mjs && node tests/briefing-and-exporters.test.mjs",
+    "test": "node tests/filters.test.mjs && node tests/review-fixes.test.mjs && node tests/briefing-and-exporters.test.mjs && node tests/groups-and-appendices.test.mjs",
     "build": "node scripts/check.mjs && node scripts/build.mjs",
     "preview": "node scripts/dev-server.mjs --dist"
   }

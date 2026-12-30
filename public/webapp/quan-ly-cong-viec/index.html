@@ -21,7 +21,7 @@
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
 
     <!-- App Styles -->
-    <link rel="stylesheet" href="css/styles.css?v=20261223-qb1">
+    <link rel="stylesheet" href="css/styles.css?v=20261230-grp1">
 </head>
 <body>
 
@@ -46,6 +46,11 @@
                 </a>
             </li>
             <li>
+                <a href="#" class="nav-link-custom" title="Phụ lục giao việc chung" onclick="event.preventDefault(); switchTab('pills-appendix', this); if (typeof loadAppendices === 'function') loadAppendices();">
+                    <i class="bi bi-folder2-open"></i> <span>Phụ lục giao việc</span>
+                </a>
+            </li>
+            <li>
                 <a href="#" class="nav-link-custom" title="Báo cáo &amp; Thống kê" onclick="event.preventDefault(); switchTab('pills-report', this); loadDashboard();">
                     <i class="bi bi-bar-chart-line-fill"></i> <span>Báo cáo &amp; Thống kê</span>
                 </a>
@@ -61,8 +66,8 @@
                 </a>
             </li>
             <li>
-                <a href="#" class="nav-link-custom admin-only" title="Quản lý nhân sự" onclick="event.preventDefault(); switchTab('pills-staff', this); loadStaffManagement();">
-                    <i class="bi bi-people-fill"></i> <span>Quản lý nhân sự</span>
+                <a href="#" class="nav-link-custom admin-only" title="Nhân sự &amp; Phân tổ" onclick="event.preventDefault(); switchTab('pills-staff', this); loadStaffManagement();">
+                    <i class="bi bi-people-fill"></i> <span>Nhân sự &amp; Phân tổ</span>
                 </a>
             </li>
         </ul>
@@ -293,8 +298,8 @@
                             <button class="btn-outline-custom admin-only" onclick="triggerBulkEmail(this)">
                                 <i class="bi bi-envelope"></i> Gửi mail
                             </button>
-                            <button class="btn-outline-custom admin-only" onclick="triggerNormalizeAssignees(this)" title="Chuẩn hóa tên nhân sự">
-                                <i class="bi bi-person-check"></i> Chuẩn hóa tên
+                            <button class="btn-outline-custom admin-only" onclick="triggerNormalizeAssignees(this)" title="Chuẩn hóa tên nhân sự và tên tổ trong dữ liệu">
+                                <i class="bi bi-person-check"></i> Chuẩn hóa dữ liệu
                             </button>
 
                         </div>
@@ -763,101 +768,225 @@
                 </div>
             </div>
 
-            <!-- ═══ TAB: STAFF MANAGEMENT (QUẢN LÝ NHÂN SỰ - ADMIN) ═══ -->
+            <!-- ═══ TAB: TASK APPENDICES (PHỤ LỤC GIAO VIỆC CHO CÁC TỔ CHUNG) ═══ -->
+            <div id="pills-appendix" class="tab-pane-custom d-none fade-in">
+                <div class="ocean-section-head">
+                    <div>
+                        <div class="ocean-eyebrow"><i class="bi bi-folder2-open"></i> Phụ lục giao việc chung · Đính kèm tài liệu Google Drive</div>
+                        <h2 class="ocean-section-title">Phụ lục giao việc cho các tổ chung</h2>
+                        <p class="ocean-section-sub">Ban hành phụ lục, kế hoạch phân công chung cho một hoặc nhiều tổ (hoặc toàn khoa) kèm file đính kèm (PDF, Word, Excel, Ảnh).</p>
+                    </div>
+                </div>
+
+                <div class="row g-3 mb-3">
+                    <div class="col-6 col-md-4">
+                        <div class="stat-card">
+                            <div class="stat-icon-wrapper" style="background:#dbeafe;color:#3b82f6"><i class="bi bi-folder-check"></i></div>
+                            <div><div class="text-muted small fw-bold">Tổng phụ lục</div><h3 class="fw-bold mb-0" id="appendixStatTotal" style="color:var(--text-main)">0</h3></div>
+                        </div>
+                    </div>
+                    <div class="col-6 col-md-4">
+                        <div class="stat-card">
+                            <div class="stat-icon-wrapper" style="background:#dcfce7;color:#10b981"><i class="bi bi-check2-circle"></i></div>
+                            <div><div class="text-muted small fw-bold">Đang áp dụng</div><h3 class="fw-bold mb-0" id="appendixStatActive" style="color:var(--text-main)">0</h3></div>
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-4">
+                        <div class="stat-card">
+                            <div class="stat-icon-wrapper" style="background:#fef3c7;color:#d97706"><i class="bi bi-paperclip"></i></div>
+                            <div><div class="text-muted small fw-bold">Tài liệu đính kèm</div><h3 class="fw-bold mb-0" id="appendixStatFiles" style="color:var(--text-main)">0</h3></div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="task-command-panel">
+                    <div class="task-command-main">
+                        <div class="task-search-shell">
+                            <i class="bi bi-search"></i>
+                            <input type="search" id="appendixSearchInput" name="q_appendix_search" placeholder="Tìm theo tiêu đề phụ lục, nội dung, tên file, tổ áp dụng..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" oninput="renderAppendices()">
+                        </div>
+                        <div class="task-command-actions">
+                            <div class="dropdown">
+                                <button class="btn-outline-custom dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                                    <i class="bi bi-download"></i> Xuất danh sách
+                                </button>
+                                <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
+                                    <li><button class="dropdown-item" type="button" onclick="exportAppendicesList('xlsx')"><i class="bi bi-file-earmark-excel text-success"></i>Excel (.xlsx)</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportAppendicesList('csv')"><i class="bi bi-filetype-csv text-info"></i>CSV (.csv)</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportAppendicesList('doc')"><i class="bi bi-file-earmark-word text-primary"></i>Word (.doc)</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportAppendicesList('pdf')"><i class="bi bi-filetype-pdf text-danger"></i>PDF / In A4</button></li>
+                                    <li><button class="dropdown-item" type="button" onclick="exportAppendicesList('json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
+                                </ul>
+                            </div>
+                            <button type="button" class="btn-create-task admin-only" onclick="openAppendixModal()">
+                                <i class="bi bi-cloud-arrow-up-fill"></i> Thêm phụ lục giao việc
+                            </button>
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-md-4 col-6">
+                            <label class="form-label-custom" for="appendixFilterGroup">Lọc theo tổ áp dụng</label>
+                            <select class="form-select form-select-sm form-select-custom" id="appendixFilterGroup" onchange="renderAppendices()">
+                                <option value="">Tất cả các tổ</option>
+                            </select>
+                        </div>
+                        <div class="col-md-3 col-6">
+                            <label class="form-label-custom" for="appendixFilterStatus">Trạng thái</label>
+                            <select class="form-select form-select-sm form-select-custom" id="appendixFilterStatus" onchange="renderAppendices()">
+                                <option value="">Tất cả</option>
+                                <option value="Active">Đang áp dụng</option>
+                                <option value="Completed">Đã hoàn thành</option>
+                                <option value="Archived">Lưu trữ</option>
+                            </select>
+                        </div>
+                        <div class="col-md-5 d-flex align-items-end justify-content-md-end">
+                            <button type="button" class="btn btn-sm btn-outline-secondary btn-rounded" onclick="loadAppendices()">
+                                <i class="bi bi-arrow-clockwise me-1"></i>Làm mới danh sách
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="appendixListContainer" class="appendix-grid"></div>
+            </div>
+
+            <!-- ═══ TAB: STAFF MANAGEMENT & GROUPING (NHÂN SỰ & PHÂN TỔ - ADMIN) ═══ -->
             <div id="pills-staff" class="tab-pane-custom d-none fade-in">
                 <div class="ocean-section-head">
                     <div>
-                        <div class="ocean-eyebrow"><i class="bi bi-people-fill"></i> Danh mục nhân sự &amp; Chữ ký Admin</div>
-                        <h2 class="ocean-section-title">Quản lý thành viên Khoa Dược</h2>
-                        <p class="ocean-section-sub">Quản lý tài khoản, tách riêng họ tên và chức vụ, phân quyền Admin và thiết lập chữ ký số.</p>
+                        <div class="ocean-eyebrow"><i class="bi bi-people-fill"></i> Danh mục nhân sự · Phân nhóm tổ · Chữ ký Admin</div>
+                        <h2 class="ocean-section-title">Quản lý nhân sự &amp; Phân nhóm (Các tổ)</h2>
+                        <p class="ocean-section-sub">Quản lý tài khoản, tách riêng họ tên và chức vụ, phân công nhân sự vào các tổ chuẩn hóa và thiết lập chữ ký số.</p>
                     </div>
                 </div>
                 <div id="staffAdminGate" class="card-modern p-5 text-center">
                     <div class="mb-3" style="font-size:2.8rem;color:var(--primary)"><i class="bi bi-person-lock"></i></div>
-                    <h5 class="fw-bold mb-2">Quản lý thành viên Khoa Dược</h5>
-                    <p class="text-muted small mb-4">Chỉ tài khoản Admin mới có quyền thêm, sửa, phân quyền và xóa thành viên.</p>
+                    <h5 class="fw-bold mb-2">Quản lý nhân sự &amp; Phân nhóm (Các tổ)</h5>
+                    <p class="text-muted small mb-4">Chỉ tài khoản Admin mới có quyền phân tổ, thêm, sửa, phân quyền và xóa thành viên.</p>
                     <button type="button" class="btn btn-primary-custom btn-rounded px-4" onclick="showLoginModal()">
                         <i class="bi bi-box-arrow-in-right me-2"></i>Đăng nhập Admin
                     </button>
                 </div>
 
                 <div id="staffMainArea" class="d-none">
-                    <div class="row g-3 mb-3">
-                        <div class="col-md-4">
-                            <div class="stat-card">
-                                <div class="stat-icon-wrapper" style="background:#dbeafe;color:#3b82f6"><i class="bi bi-people-fill"></i></div>
-                                <div><div class="text-muted small fw-bold">Tổng thành viên</div><h3 class="fw-bold mb-0" id="staffStatTotal" style="color:var(--text-main)">0</h3></div>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="stat-card">
-                                <div class="stat-icon-wrapper" style="background:#dcfce7;color:#10b981"><i class="bi bi-shield-check"></i></div>
-                                <div><div class="text-muted small fw-bold">Admin / Quản lý</div><h3 class="fw-bold mb-0" id="staffStatAdmin" style="color:var(--text-main)">0</h3></div>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="stat-card">
-                                <div class="stat-icon-wrapper" style="background:#f1f5f9;color:#64748b"><i class="bi bi-person-badge"></i></div>
-                                <div><div class="text-muted small fw-bold">Thành viên</div><h3 class="fw-bold mb-0" id="staffStatUser" style="color:var(--text-main)">0</h3></div>
-                            </div>
-                        </div>
+                    <!-- Sub-tabs: Thành viên vs Phân nhóm (Các tổ) -->
+                    <div class="staff-subtabs mb-3">
+                        <button type="button" class="staff-subtab-btn active" id="btnSubtabMembers" onclick="switchStaffSubtab('members')">
+                            <i class="bi bi-person-lines-fill"></i> Thành viên &amp; Chức vụ <span class="tab-count" id="staffSubtabMemberCount">0</span>
+                        </button>
+                        <button type="button" class="staff-subtab-btn" id="btnSubtabGroups" onclick="switchStaffSubtab('groups')">
+                            <i class="bi bi-diagram-3-fill"></i> Phân nhóm (Các tổ) <span class="tab-count" id="staffSubtabGroupCount">0</span>
+                        </button>
                     </div>
 
-                    <div class="task-command-panel">
-                        <div class="task-command-main">
-                            <div class="task-search-shell">
-                                <i class="bi bi-search"></i>
-                                <input type="search" id="staffSearchInput" name="q_staff_search" placeholder="Tìm theo họ tên, chức vụ, tên đăng nhập, email..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" oninput="renderStaffTable()">
-                            </div>
-                            <div class="task-command-actions">
-                                <select class="form-select form-select-sm form-select-custom" id="staffRoleFilter" onchange="renderStaffTable()" style="width:160px">
-                                    <option value="">Tất cả vai trò</option>
-                                    <option value="Admin">Admin</option>
-                                    <option value="User">Thành viên</option>
-                                </select>
-                                <div class="dropdown">
-                                    <button class="btn-outline-custom dropdown-toggle" type="button" data-bs-toggle="dropdown">
-                                        <i class="bi bi-download"></i> Xuất file
-                                    </button>
-                                    <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
-                                        <li><button class="dropdown-item" type="button" onclick="exportStaffSection('xlsx')"><i class="bi bi-file-earmark-excel text-success"></i>Excel (.xlsx)</button></li>
-                                        <li><button class="dropdown-item" type="button" onclick="exportStaffSection('csv')"><i class="bi bi-filetype-csv text-info"></i>CSV (.csv)</button></li>
-                                        <li><button class="dropdown-item" type="button" onclick="exportStaffSection('doc')"><i class="bi bi-file-earmark-word text-primary"></i>Word (.doc)</button></li>
-                                        <li><button class="dropdown-item" type="button" onclick="exportStaffSection('pdf')"><i class="bi bi-filetype-pdf text-danger"></i>PDF / In A4</button></li>
-                                        <li><button class="dropdown-item" type="button" onclick="exportStaffSection('json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
-                                    </ul>
+                    <!-- Sub-pane 1: Thành viên -->
+                    <div id="staffMembersPane">
+                        <div class="row g-3 mb-3">
+                            <div class="col-md-4">
+                                <div class="stat-card">
+                                    <div class="stat-icon-wrapper" style="background:#dbeafe;color:#3b82f6"><i class="bi bi-people-fill"></i></div>
+                                    <div><div class="text-muted small fw-bold">Tổng thành viên</div><h3 class="fw-bold mb-0" id="staffStatTotal" style="color:var(--text-main)">0</h3></div>
                                 </div>
-                                <button type="button" class="btn-create-task" onclick="openStaffModal()">
-                                    <i class="bi bi-person-plus-fill"></i> Thêm thành viên
+                            </div>
+                            <div class="col-md-4">
+                                <div class="stat-card">
+                                    <div class="stat-icon-wrapper" style="background:#dcfce7;color:#10b981"><i class="bi bi-shield-check"></i></div>
+                                    <div><div class="text-muted small fw-bold">Admin / Quản lý</div><h3 class="fw-bold mb-0" id="staffStatAdmin" style="color:var(--text-main)">0</h3></div>
+                                </div>
+                            </div>
+                            <div class="col-md-4">
+                                <div class="stat-card">
+                                    <div class="stat-icon-wrapper" style="background:#f1f5f9;color:#64748b"><i class="bi bi-person-badge"></i></div>
+                                    <div><div class="text-muted small fw-bold">Thành viên</div><h3 class="fw-bold mb-0" id="staffStatUser" style="color:var(--text-main)">0</h3></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="task-command-panel">
+                            <div class="task-command-main">
+                                <div class="task-search-shell">
+                                    <i class="bi bi-search"></i>
+                                    <input type="search" id="staffSearchInput" name="q_staff_search" placeholder="Tìm theo họ tên, chức vụ, tổ, tên đăng nhập, email..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" oninput="renderStaffTable()">
+                                </div>
+                                <div class="task-command-actions">
+                                    <select class="form-select form-select-sm form-select-custom" id="staffGroupFilter" onchange="renderStaffTable()" style="width:185px">
+                                        <option value="">Tất cả các tổ</option>
+                                    </select>
+                                    <select class="form-select form-select-sm form-select-custom" id="staffRoleFilter" onchange="renderStaffTable()" style="width:150px">
+                                        <option value="">Tất cả vai trò</option>
+                                        <option value="Admin">Admin</option>
+                                        <option value="User">Thành viên</option>
+                                    </select>
+                                    <div class="dropdown">
+                                        <button class="btn-outline-custom dropdown-toggle" type="button" data-bs-toggle="dropdown">
+                                            <i class="bi bi-download"></i> Xuất file
+                                        </button>
+                                        <ul class="dropdown-menu dropdown-menu-end export-dropdown-menu">
+                                            <li><button class="dropdown-item" type="button" onclick="exportStaffSection('xlsx')"><i class="bi bi-file-earmark-excel text-success"></i>Excel (.xlsx)</button></li>
+                                            <li><button class="dropdown-item" type="button" onclick="exportStaffSection('csv')"><i class="bi bi-filetype-csv text-info"></i>CSV (.csv)</button></li>
+                                            <li><button class="dropdown-item" type="button" onclick="exportStaffSection('doc')"><i class="bi bi-file-earmark-word text-primary"></i>Word (.doc)</button></li>
+                                            <li><button class="dropdown-item" type="button" onclick="exportStaffSection('pdf')"><i class="bi bi-filetype-pdf text-danger"></i>PDF / In A4</button></li>
+                                            <li><button class="dropdown-item" type="button" onclick="exportStaffSection('json')"><i class="bi bi-filetype-json text-secondary"></i>JSON (.json)</button></li>
+                                        </ul>
+                                    </div>
+                                    <button type="button" class="btn-create-task" onclick="openStaffModal()">
+                                        <i class="bi bi-person-plus-fill"></i> Thêm thành viên
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="card-modern">
+                            <div class="card-header-modern">
+                                <span><i class="bi bi-person-lines-fill me-1"></i>Danh sách thành viên, chức vụ &amp; tổ trực thuộc</span>
+                                <button type="button" class="btn btn-sm btn-outline-secondary btn-rounded" onclick="loadStaffManagement()">
+                                    <i class="bi bi-arrow-clockwise me-1"></i>Làm mới
                                 </button>
                             </div>
+                            <div class="table-responsive">
+                                <table class="table-modern">
+                                    <thead>
+                                        <tr>
+                                            <th style="width:50px" class="text-center">STT</th>
+                                            <th style="width:130px">Tên đăng nhập</th>
+                                            <th style="min-width:175px">Họ và tên</th>
+                                            <th style="min-width:130px">Chức vụ</th>
+                                            <th style="min-width:165px">Tổ trực thuộc</th>
+                                            <th style="width:110px">Vai trò</th>
+                                            <th style="min-width:165px">Email</th>
+                                            <th style="width:130px">Chữ ký</th>
+                                            <th style="width:105px" class="text-end">Thao tác</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody id="staffBody"></tbody>
+                                </table>
+                            </div>
                         </div>
                     </div>
 
-                    <div class="card-modern">
-                        <div class="card-header-modern">
-                            <span><i class="bi bi-person-lines-fill me-1"></i>Danh sách thành viên &amp; chức vụ</span>
-                            <button type="button" class="btn btn-sm btn-outline-secondary btn-rounded" onclick="loadStaffManagement()">
-                                <i class="bi bi-arrow-clockwise me-1"></i>Làm mới
-                            </button>
+                    <!-- Sub-pane 2: Phân nhóm (Các tổ) -->
+                    <div id="staffGroupsPane" class="d-none">
+                        <div class="task-command-panel">
+                            <div class="task-command-main">
+                                <div class="task-search-shell">
+                                    <i class="bi bi-search"></i>
+                                    <input type="search" id="groupSearchInput" name="q_group_search" placeholder="Tìm tên tổ, tổ trưởng, thành viên..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-form-type="other" readonly onfocus="this.removeAttribute('readonly')" oninput="renderGroupsGrid()">
+                                </div>
+                                <div class="task-command-actions">
+                                    <button type="button" class="btn-outline-custom" onclick="triggerNormalizeAssignees(this)" title="Chuẩn hóa lại toàn bộ tên tổ và nhân sự trên bảng Công việc">
+                                        <i class="bi bi-magic"></i> Chuẩn hóa tên tổ &amp; nhân sự
+                                    </button>
+                                    <button type="button" class="btn-outline-custom" onclick="loadGroupsDirectory(false)">
+                                        <i class="bi bi-arrow-clockwise"></i> Làm mới
+                                    </button>
+                                    <button type="button" class="btn-create-task" onclick="openGroupModal()">
+                                        <i class="bi bi-plus-circle-fill"></i> Tạo tổ mới
+                                    </button>
+                                </div>
+                            </div>
                         </div>
-                        <div class="table-responsive">
-                            <table class="table-modern">
-                                <thead>
-                                    <tr>
-                                        <th style="width:55px" class="text-center">STT</th>
-                                        <th style="width:140px">Tên đăng nhập</th>
-                                        <th style="min-width:190px">Họ và tên</th>
-                                        <th style="min-width:150px">Chức vụ</th>
-                                        <th style="width:120px">Vai trò</th>
-                                        <th style="min-width:180px">Email</th>
-                                        <th style="width:140px">Chữ ký</th>
-                                        <th style="width:110px" class="text-end">Thao tác</th>
-                                    </tr>
-                                </thead>
-                                <tbody id="staffBody"></tbody>
-                            </table>
-                        </div>
+
+                        <div id="groupsGridContainer" class="group-card-grid"></div>
                     </div>
                 </div>
             </div>
@@ -1016,6 +1145,11 @@
                     <div class="detail-label">Ghi chú</div>
                     <div id="detailNotes" class="small" style="color:var(--text-secondary)"></div>
                 </div>
+                <!-- Phụ lục tài liệu giao việc -->
+                <div class="mb-3 d-none" id="detailAppendixSection">
+                    <div class="detail-label"><i class="bi bi-paperclip me-1"></i>Phụ lục / Tài liệu giao việc</div>
+                    <div id="detailAppendixList" class="d-flex flex-wrap gap-2"></div>
+                </div>
                 <!-- Checklist -->
                 <div class="mb-3">
                     <div class="detail-label d-flex justify-content-between align-items-center">
@@ -1134,7 +1268,12 @@
 
             <!-- Tổ & Độ khó -->
             <div class="col-md-6">
-              <label class="form-label-custom">Tổ phụ trách <span class="text-danger">*</span></label>
+              <div class="d-flex justify-content-between align-items-center mb-1">
+                <label class="form-label-custom mb-0" for="groupSelect">Tổ phụ trách <span class="text-danger">*</span></label>
+                <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold" style="font-size:0.74rem" onclick="selectAllMembersOfCurrentGroup()" title="Tự chọn toàn bộ thành viên thuộc tổ đang chọn">
+                  <i class="bi bi-people-fill me-1"></i>Chọn cả tổ
+                </button>
+              </div>
               <div class="input-group">
                 <span class="input-group-text input-group-text-custom"><i class="bi bi-building"></i></span>
                 <select class="form-select form-select-custom" name="group" id="groupSelect" required></select>
@@ -1176,6 +1315,14 @@
                 <span class="input-group-text input-group-text-custom align-items-start pt-2"><i class="bi bi-check2-square"></i></span>
                 <textarea class="form-control form-control-custom" name="notes" rows="3" placeholder="Ghi chú hoặc tạo checklist với '- [ ]' ở đầu mỗi dòng..." style="resize:none;"></textarea>
               </div>
+            </div>
+
+            <!-- Phụ lục / Tài liệu đính kèm khi giao việc -->
+            <div class="col-12">
+              <label class="form-label-custom" for="taskAppendixFiles"><i class="bi bi-paperclip me-1"></i>Phụ lục / Tài liệu giao việc đính kèm (tùy chọn, tối đa 10MB)</label>
+              <input type="file" class="form-control form-control-sm form-control-custom" id="taskAppendixFiles" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" onchange="previewSelectedTaskAppendixFiles()">
+              <div id="taskExistingAppendixList" class="d-flex flex-wrap gap-2 mt-2"></div>
+              <div id="taskNewAppendixPreview" class="small text-muted mt-1"></div>
             </div>
           </div>
         </form>
@@ -1504,6 +1651,10 @@
               <label class="form-label-custom">Email</label>
               <input type="email" class="form-control form-control-custom" name="email" placeholder="example@gmail.com">
             </div>
+            <div class="col-12">
+              <label class="form-label-custom">Phân tổ trực thuộc (có thể chọn nhiều tổ)</label>
+              <div id="staffGroupsCheckboxes" class="group-chip-picker"></div>
+            </div>
             <div class="col-12 d-none" id="staffSignatureSection">
               <label class="form-label-custom">Chữ ký online mặc định của Admin</label>
               <input type="file" class="form-control form-control-sm form-control-custom mb-2" id="staffSignatureInput" accept="image/png,image/jpeg,image/webp,image/svg+xml" onchange="handleStaffSignatureUpload(this)">
@@ -1634,6 +1785,120 @@
   </div>
 </div>
 
+<!-- ═══ MODAL: Tạo / Sửa Phân nhóm (Tổ) ═══ -->
+<div class="modal fade" id="groupModal" tabindex="-1" aria-labelledby="groupModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content modal-content-custom">
+      <div class="modal-header modal-header-primary">
+        <div>
+          <h5 class="modal-title fw-bold mb-0" id="groupModalLabel">Tạo tổ mới</h5>
+          <small class="opacity-75">Admin chuẩn hóa tên tổ, chọn tổ trưởng và phân công thành viên vào tổ</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Đóng"></button>
+      </div>
+      <div class="modal-body p-4">
+        <form id="groupForm" onsubmit="event.preventDefault(); submitGroupForm(document.getElementById('btnSaveGroup'))">
+          <input type="hidden" id="groupEditId">
+          <div class="row g-3">
+            <div class="col-md-7">
+              <label class="form-label-custom" for="groupNameInput">Tên tổ <span class="text-danger">*</span></label>
+              <input type="text" class="form-control form-control-custom" id="groupNameInput" placeholder="VD: Tổ kho, Tổ Dược lâm sàng..." required>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label-custom" for="groupLeaderSelect">Tổ trưởng / Phụ trách chính</label>
+              <select class="form-select form-select-custom" id="groupLeaderSelect"></select>
+            </div>
+            <div class="col-12">
+              <label class="form-label-custom" for="groupDescInput">Chức năng / Mô tả nhiệm vụ tổ</label>
+              <textarea class="form-control form-control-custom" id="groupDescInput" rows="2" placeholder="Mô tả ngắn phạm vi phụ trách của tổ..."></textarea>
+            </div>
+            <div class="col-12">
+              <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                <label class="form-label-custom mb-0">Thành viên trong tổ (<span id="groupMemberSelectedCount">0</span> người)</label>
+                <div class="d-flex gap-2">
+                  <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-2 py-0" onclick="toggleAllGroupMemberCheckboxes(true)">Chọn tất cả</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-2 py-0" onclick="toggleAllGroupMemberCheckboxes(false)">Bỏ chọn</button>
+                </div>
+              </div>
+              <div id="groupMembersCheckboxes" class="group-member-picker"></div>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer modal-footer-custom">
+        <button type="button" class="btn btn-outline-secondary btn-rounded" data-bs-dismiss="modal">Hủy</button>
+        <button type="submit" form="groupForm" class="btn btn-primary-custom btn-rounded" id="btnSaveGroup">
+          <i class="bi bi-save me-1"></i>Lưu phân nhóm
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ═══ MODAL: Thêm / Sửa Phụ lục Giao việc chung cho các tổ ═══ -->
+<div class="modal fade" id="appendixModal" tabindex="-1" data-bs-backdrop="static" aria-labelledby="appendixModalLabel" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content modal-content-custom">
+      <div class="modal-header modal-header-primary">
+        <div>
+          <h5 class="modal-title fw-bold mb-0" id="appendixModalLabel">Thêm phụ lục giao việc cho các tổ chung</h5>
+          <small class="opacity-75">Áp dụng cho toàn khoa hoặc chọn nhiều tổ — hỗ trợ tải lên nhiều file PDF, Word, Excel, Ảnh lên Google Drive</small>
+        </div>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Đóng"></button>
+      </div>
+      <div class="modal-body p-4">
+        <form id="appendixForm" onsubmit="event.preventDefault(); submitAppendixForm(document.getElementById('btnSaveAppendix'))">
+          <input type="hidden" id="appendixEditId">
+          <div class="row g-3">
+            <div class="col-12">
+              <label class="form-label-custom" for="appendixTitleInput">Tiêu đề phụ lục giao việc <span class="text-danger">*</span></label>
+              <input type="text" class="form-control form-control-custom" id="appendixTitleInput" placeholder="VD: Phụ lục phân công nhiệm vụ Quý I/2026 cho các tổ..." required>
+            </div>
+            <div class="col-md-6">
+              <label class="form-label-custom" for="appendixDueDateInput">Hạn thực hiện / Mốc áp dụng</label>
+              <input type="date" class="form-control form-control-custom" id="appendixDueDateInput">
+            </div>
+            <div class="col-md-6">
+              <label class="form-label-custom" for="appendixStatusSelect">Trạng thái</label>
+              <select class="form-select form-select-custom" id="appendixStatusSelect">
+                <option value="Active">Đang áp dụng</option>
+                <option value="Completed">Đã hoàn thành</option>
+                <option value="Archived">Lưu trữ</option>
+              </select>
+            </div>
+            <div class="col-12">
+              <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                <label class="form-label-custom mb-0">Áp dụng cho các tổ <span class="text-danger">*</span></label>
+                <button type="button" class="btn btn-sm btn-outline-primary rounded-pill px-2 py-0" onclick="selectAppendixAllGroups()">
+                  <i class="bi bi-globe2 me-1"></i>Chọn Toàn khoa (Các tổ chung)
+                </button>
+              </div>
+              <div id="appendixGroupsPicker" class="group-chip-picker"></div>
+            </div>
+            <div class="col-12">
+              <label class="form-label-custom" for="appendixDescInput">Nội dung / Hướng dẫn thực hiện chung</label>
+              <textarea class="form-control form-control-custom" id="appendixDescInput" rows="5" placeholder="Ghi rõ mục tiêu, phân công phối hợp giữa các tổ, yêu cầu báo cáo... (Enter để xuống dòng)"></textarea>
+            </div>
+            <div class="col-12">
+              <label class="form-label-custom" for="appendixFileInput"><i class="bi bi-cloud-arrow-up me-1"></i>Tải lên tài liệu / file phụ lục (PDF, Word, Excel, PowerPoint, Ảnh — tối đa 10MB)</label>
+              <input type="file" class="form-control form-control-custom" id="appendixFileInput" multiple accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.jpg,.jpeg,.png,.webp" onchange="previewAppendixSelectedFiles()">
+              <div id="appendixExistingFilesWrap" class="mt-2"></div>
+              <div id="appendixNewFilesPreview" class="mt-2 small text-muted"></div>
+              <div id="appendixFileError" class="text-danger small mt-1 d-none"></div>
+            </div>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer modal-footer-custom">
+        <button type="button" class="btn btn-outline-secondary btn-rounded" data-bs-dismiss="modal">Hủy</button>
+        <button type="submit" form="appendixForm" class="btn btn-primary-custom btn-rounded px-4" id="btnSaveAppendix">
+          <i class="bi bi-cloud-check-fill me-1"></i>Lưu phụ lục &amp; Tải file
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ═══ MODAL: Hộp thoại Xác nhận / Nhập liệu hệ thống ═══ -->
 <div class="modal fade" id="appDialogModal" tabindex="-1" aria-labelledby="appDialogTitle" aria-hidden="true">
   <div class="modal-dialog modal-dialog-centered modal-sm" style="max-width:420px">
@@ -1666,20 +1931,21 @@
 <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
 
 <!-- App Modules (order matters) -->
-<script src="js/config.js?v=20261221-ux1"></script>
-<script src="js/utils.js?v=20261221-ux1"></script>
-<script src="js/auth.js?v=20261221-ux1"></script>
-<script src="js/notifications.js?v=20261221-ux1"></script>
-<script src="js/tasks.js?v=20261221-ux1"></script>
-<script src="js/compliance.js?v=20261221-ux1"></script>
-<script src="js/exporters.js?v=20261221-ux1"></script>
-<script src="js/briefing.js?v=20261223-qb1"></script>
-<script src="js/staff.js?v=20261221-ux1"></script>
-<script src="js/chat.js?v=20261221-ux1"></script>
-<script src="js/kanban.js?v=20261221-ux1"></script>
-<script src="js/task-actions.js?v=20261221-ux1"></script>
-<script src="js/dashboard.js?v=20261221-ux1"></script>
-<script src="js/app.js?v=20261221-ux1"></script>
+<script src="js/config.js?v=20261230-grp1"></script>
+<script src="js/utils.js?v=20261230-grp1"></script>
+<script src="js/auth.js?v=20261230-grp1"></script>
+<script src="js/notifications.js?v=20261230-grp1"></script>
+<script src="js/tasks.js?v=20261230-grp1"></script>
+<script src="js/compliance.js?v=20261230-grp1"></script>
+<script src="js/exporters.js?v=20261230-grp1"></script>
+<script src="js/briefing.js?v=20261230-grp1"></script>
+<script src="js/staff.js?v=20261230-grp1"></script>
+<script src="js/appendices.js?v=20261230-grp1"></script>
+<script src="js/chat.js?v=20261230-grp1"></script>
+<script src="js/kanban.js?v=20261230-grp1"></script>
+<script src="js/task-actions.js?v=20261230-grp1"></script>
+<script src="js/dashboard.js?v=20261230-grp1"></script>
+<script src="js/app.js?v=20261230-grp1"></script>
 
 </body>
 </html>

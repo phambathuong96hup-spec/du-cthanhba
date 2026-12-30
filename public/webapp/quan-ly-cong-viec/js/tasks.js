@@ -111,7 +111,9 @@ function getBaseFilteredData() {
         }
 
         // Dropdown filters
-        if (groupVal && String(r[11]) !== groupVal) return false;
+        const rowGroupNorm = typeof normalizeGroupName === 'function' ? normalizeGroupName(r[11]) : String(r[11] || '').trim();
+        const filterGroupNorm = typeof normalizeGroupName === 'function' ? normalizeGroupName(groupVal) : groupVal;
+        if (filterGroupNorm && rowGroupNorm !== filterGroupNorm) return false;
         if (assigneeVal && !getTaskAssignees(r).includes(assigneeVal)) return false;
         if (diffVal && String(r[12]) !== diffVal) return false;
 
@@ -184,11 +186,20 @@ function populateFilter() {
     if (sAsgn) sAsgn.innerHTML = '<option value="">Tất cả</option>';
 
     let g = [], a = [];
+    if (typeof GROUP_LIST !== 'undefined' && Array.isArray(GROUP_LIST)) {
+        g.push(...GROUP_LIST);
+    }
+    if (typeof ALL_GROUPS_LABEL !== 'undefined') {
+        g.push(ALL_GROUPS_LABEL);
+    }
     if (typeof ALL_STAFF !== 'undefined' && Array.isArray(ALL_STAFF)) {
         a.push(...ALL_STAFF.map(n => normalizeStaffName(n)).filter(Boolean));
     }
     globalData.forEach(r => {
-        if (r[11]) g.push(String(r[11]).trim());
+        if (r[11]) {
+            const normG = typeof normalizeGroupName === 'function' ? normalizeGroupName(r[11]) : String(r[11]).trim();
+            if (normG) g.push(normG);
+        }
         if (r[7]) a.push(...String(r[7]).split(',').map(v => normalizeStaffName(v)).filter(Boolean));
     });
 
@@ -291,7 +302,11 @@ function renderTasks() {
         const note = r[5], assignee = r[7], prog = parseProgress(r[8]);
         const dlRaw = r[9] || r[4];
         const dlDate = parseTaskDate(dlRaw);
-        const group = r[11] || '';
+        const group = r[11] ? (typeof normalizeGroupName === 'function' ? normalizeGroupName(r[11]) : r[11]) : '';
+        const appendixList = typeof parseTaskAppendixList === 'function' ? parseTaskAppendixList(r[14]) : [];
+        const appendixBadge = appendixList.length > 0
+            ? `<span class="badge bg-info-subtle text-info border border-info-subtle ms-1" style="font-size:0.64rem" title="Có ${appendixList.length} tài liệu phụ lục đính kèm"><i class="bi bi-paperclip"></i> ${appendixList.length}</span>`
+            : '';
         const difficulty = r[12] || '2';
         const status = getEffectiveStatus(rawSt, r[6]);
 
@@ -370,7 +385,7 @@ function renderTasks() {
 
         return `<tr class="fade-in cursor-pointer" style="animation-delay:${i * 25}ms" onclick="openTaskDetail(${jsArg(id)})">
             <td class="fw-bold text-center" style="color:var(--text-light);font-size:0.75rem">${start + i + 1}</td>
-            <td><div class="fw-bold" style="font-size:0.85rem;max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeHtml(name)}</div>
+            <td><div class="fw-bold d-flex align-items-center" style="font-size:0.85rem;max-width:270px"><span class="text-truncate">${escapeHtml(name)}</span>${appendixBadge}</div>
                 ${group ? `<span style="font-size:0.68rem;color:var(--text-light)">${escapeHtml(group)}</span>` : ''}</td>
             <td><span class="priority-badge priority-${escapeAttr(difficulty)}">${escapeHtml(priorityLabel)}</span></td>
             <td style="min-width:100px">
@@ -446,6 +461,66 @@ function changePage(dir) {
     renderTasks();
 }
 
+let editingTaskExistingAppendix = [];
+
+function renderTaskExistingAppendixList() {
+    const wrap = document.getElementById('taskExistingAppendixList');
+    if (!wrap) return;
+    if (!editingTaskExistingAppendix.length) {
+        wrap.innerHTML = '';
+        return;
+    }
+    wrap.innerHTML = editingTaskExistingAppendix.map((f, idx) => `
+        <span class="appendix-file-pill">
+            <i class="bi ${typeof getFileIconClass === 'function' ? getFileIconClass(f.name, f.mimeType) : 'bi-paperclip'}"></i>
+            <span>${escapeHtml(f.name || `Tài liệu ${idx + 1}`)}</span>
+            <button type="button" class="appendix-file-remove" title="Gỡ file này" onclick="removeTaskExistingAppendix(${idx})"><i class="bi bi-x-lg"></i></button>
+        </span>
+    `).join('');
+}
+
+function removeTaskExistingAppendix(idx) {
+    editingTaskExistingAppendix.splice(idx, 1);
+    renderTaskExistingAppendixList();
+}
+
+function previewSelectedTaskAppendixFiles() {
+    const input = document.getElementById('taskAppendixFiles');
+    const preview = document.getElementById('taskNewAppendixPreview');
+    if (!input || !preview) return;
+    const files = Array.from(input.files || []);
+    preview.innerHTML = files.length > 0
+        ? files.map(f => `<i class="bi bi-paperclip me-1"></i>${escapeHtml(f.name)}`).join(' · ')
+        : '';
+}
+
+function selectAllMembersOfCurrentGroup() {
+    const groupVal = document.getElementById('groupSelect')?.value || '';
+    if (!groupVal) return showToast('Vui lòng chọn Tổ phụ trách trước!', 'warning');
+    const members = typeof getGroupMembers === 'function' ? getGroupMembers(groupVal) : [];
+    if (members.length === 0) {
+        return showToast(`Tổ "${groupVal}" chưa được phân công thành viên. Admin có thể phân tổ trong mục Nhân sự & Phân tổ.`, 'warning');
+    }
+    const memberSet = new Set(members.map(m => m.toLowerCase()));
+    const hidden = document.getElementById('hiddenAssigneeSelect');
+    const container = document.getElementById('checkboxContainer');
+    let count = 0;
+    if (hidden) {
+        Array.from(hidden.options).forEach(opt => {
+            const match = memberSet.has(opt.value.toLowerCase());
+            opt.selected = match;
+            if (match) count++;
+        });
+    }
+    if (container) {
+        container.querySelectorAll('input[type="checkbox"]').forEach(chk => {
+            chk.checked = memberSet.has(chk.value.toLowerCase());
+        });
+    }
+    updateAssigneeDisplay();
+    showToast(`Đã chọn ${count} thành viên thuộc ${groupVal}.`, 'success');
+}
+
 /* ═══ Task CRUD ═══ */
 function showTaskModal() {
     if (!currentUser || !isAdminUser(currentUser)) {
@@ -458,6 +533,13 @@ function showTaskModal() {
     const submitBtn = document.getElementById('submitBtn');
     if (submitBtn) submitBtn.innerHTML = '<i class="bi bi-send-fill me-2"></i>Lưu công việc';
 
+    editingTaskExistingAppendix = [];
+    const fileInput = document.getElementById('taskAppendixFiles');
+    if (fileInput) fileInput.value = '';
+    const newPrev = document.getElementById('taskNewAppendixPreview');
+    if (newPrev) newPrev.innerHTML = '';
+    renderTaskExistingAppendixList();
+
     // Populate group select & assignee checkboxes
     populateGroupSelect();
     populateAssigneeCheckboxes();
@@ -468,19 +550,22 @@ function showTaskModal() {
         toggleDeadline();
     }
 
-    new bootstrap.Modal(document.getElementById('taskModal')).show();
+    bootstrap.Modal.getOrCreateInstance(document.getElementById('taskModal')).show();
 }
 
 function populateGroupSelect() {
     const groupSelect = document.getElementById('groupSelect');
     if (!groupSelect) return;
-    groupSelect.innerHTML = '<option value="">-- Chọn tổ --</option>';
+    const prev = groupSelect.value;
+    const allLabel = typeof ALL_GROUPS_LABEL !== 'undefined' ? ALL_GROUPS_LABEL : 'Toàn khoa (Các tổ chung)';
+    groupSelect.innerHTML = `<option value="">-- Chọn tổ --</option><option value="${escapeAttr(allLabel)}">${escapeHtml(allLabel)}</option>`;
     GROUP_LIST.forEach(group => {
         const opt = document.createElement('option');
         opt.value = group;
         opt.textContent = group;
         groupSelect.appendChild(opt);
     });
+    if (prev) groupSelect.value = prev;
 }
 
 function populateAssigneeCheckboxes() {
@@ -552,6 +637,10 @@ async function submitTask(btn) {
 
     setBtnLoading(btn, true);
     try {
+        const fileInput = document.getElementById('taskAppendixFiles');
+        const appendixFiles = (fileInput && fileInput.files && fileInput.files.length > 0 && typeof readFilesAsUploadPayloads === 'function')
+            ? await readFilesAsUploadPayloads(fileInput.files)
+            : [];
         const action = editId ? 'edit_task' : 'add';
         const payload = {
             ...getAuthPayload(),
@@ -559,13 +648,20 @@ async function submitTask(btn) {
             taskName: name,
             deadline, notes: note, assignee: assignees,
             group, type, taskType: type, difficulty,
+            appendixFiles,
+            existingAppendix: editId ? editingTaskExistingAppendix : undefined,
         };
-        const res = await apiFetch(action, payload);
+        const res = await apiFetch(action, payload, appendixFiles.length > 0 ? 60000 : 45000);
         if (res.status === 'error') throw new Error(res.message || 'Lỗi không xác định từ server');
         showToast(res.message || (editId ? 'Đã cập nhật!' : 'Đã tạo công việc!'), 'success');
         bootstrap.Modal.getInstance(document.getElementById('taskModal'))?.hide();
         // Reset form và assignee checkboxes
         form.reset();
+        editingTaskExistingAppendix = [];
+        if (fileInput) fileInput.value = '';
+        renderTaskExistingAppendixList();
+        const newPrev = document.getElementById('taskNewAppendixPreview');
+        if (newPrev) newPrev.innerHTML = '';
         if (form.elements['editTaskId']) form.elements['editTaskId'].value = '';
         const container = document.getElementById('checkboxContainer');
         if (container) container.querySelectorAll('input[type="checkbox"]').forEach(c => c.checked = false);
@@ -594,7 +690,17 @@ function openEditTask(id) {
     if (form.elements['difficulty']) form.elements['difficulty'].value = task[12] || '2';
 
     populateGroupSelect();
-    if (form.elements['group']) form.elements['group'].value = task[11] || '';
+    if (form.elements['group']) {
+        const normGrp = typeof normalizeGroupName === 'function' ? normalizeGroupName(task[11] || '') : (task[11] || '');
+        form.elements['group'].value = normGrp;
+    }
+
+    editingTaskExistingAppendix = typeof parseTaskAppendixList === 'function' ? parseTaskAppendixList(task[14]) : [];
+    const fileInput = document.getElementById('taskAppendixFiles');
+    if (fileInput) fileInput.value = '';
+    const newPrev = document.getElementById('taskNewAppendixPreview');
+    if (newPrev) newPrev.innerHTML = '';
+    renderTaskExistingAppendixList();
 
     populateAssigneeCheckboxes();
     const assigneeNames = getTaskAssignees(task);
