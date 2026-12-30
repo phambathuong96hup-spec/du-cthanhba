@@ -3,7 +3,7 @@
    (Chuẩn hóa họ tên, chức vụ và phân nhóm các tổ)
    ═══════════════════════════════════════════ */
 
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwwwO6wmGjg8lh0a4TmyBaVRBLp5rap8FR7nEJw1GPahPhb-5k9-wHMmhsaeOZD-Dp2DQ/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyVaJglnyE0g-CugwLFkY5feDqwpbdSYv0rum9EHcNHgq84aq6lA-wTfKR5x4prhBW5MA/exec";
 
 const ALL_GROUPS_LABEL = "Toàn khoa (Các tổ chung)";
 
